@@ -12,5 +12,6 @@
       "device_id": "replace-with-device-id",
       "tenant_id": "replace-with-tenant-id"
     }
-  ]
+  ],
+  "clarification_ttl_s": 90
 }

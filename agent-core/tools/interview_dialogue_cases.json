@@ -1,0 +1,44 @@
+[
+  {
+    "name": "clarify_then_help",
+    "steps": [
+      {"text": "帮我一下", "expected": {"tool": "interview_clarify", "code": "CLARIFY"}},
+      {"text": "第二种", "expected": {"tool": "notify_examiner", "kind": "HELP"}}
+    ],
+    "expected_notifications": 1
+  },
+  {
+    "name": "clarify_then_review",
+    "steps": [
+      {"text": "做完了", "expected": {"tool": "interview_clarify", "code": "CLARIFY"}},
+      {"text": "第三种", "expected": {"tool": "notify_examiner", "kind": "REVIEW"}}
+    ],
+    "expected_notifications": 1
+  },
+  {
+    "name": "dismiss_then_stale_option",
+    "steps": [
+      {"text": "帮我一下", "expected": {"tool": "interview_clarify", "code": "CLARIFY"}},
+      {"text": "先别联系考官了，我想自己再试试", "expected": {"tool": "interview_clarify", "code": "DISMISSED"}},
+      {"text": "第二种", "expected": {"tool": "interview_clarify", "code": "CLARIFY"}}
+    ],
+    "expected_notifications": 0
+  },
+  {
+    "name": "bare_yes_requires_specific_option",
+    "steps": [
+      {"text": "帮我一下", "expected": {"tool": "interview_clarify", "code": "CLARIFY"}},
+      {"text": "是的", "expected": {"tool": "interview_clarify", "code": "CLARIFY"}},
+      {"text": "第三种", "expected": {"tool": "notify_examiner", "kind": "REVIEW"}}
+    ],
+    "expected_notifications": 1
+  },
+  {
+    "name": "expired_clarification",
+    "steps": [
+      {"text": "帮我一下", "expected": {"tool": "interview_clarify", "code": "CLARIFY"}},
+      {"text": "第二种", "advance_s": 91, "expected": {"tool": "interview_clarify", "code": "CLARIFY"}}
+    ],
+    "expected_notifications": 0
+  }
+]

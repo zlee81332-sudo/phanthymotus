@@ -24,7 +24,7 @@ PARAMETERS = {
     'notify_examiner': {'kind': {'type': 'string', 'enum': ['HELP', 'REVIEW']}},
     'notification_status': {'notification_id': {'type': 'string', 'maxLength': 128}},
     'interview_guidance': {'topic': {'type': 'string', 'enum': ['START', 'DURATION', 'END', 'EXTEND', 'PAUSE', 'BIND']}},
-    'interview_clarify': {},
+    'interview_clarify': {'mode': {'type': 'string', 'enum': ['ASK', 'DISMISS']}},
 }
 
 
@@ -65,7 +65,7 @@ class CandidateTools:
     def schemas(self):
         tools = []
         for name, function in self.named_functions():
-            required = [] if name == 'notification_status' else list(PARAMETERS[name])
+            required = [] if name in ('notification_status', 'interview_clarify') else list(PARAMETERS[name])
             tools.append({'type': 'function', 'function': {
                 'name': name, 'description': function.__doc__ or '',
                 'parameters': {'type': 'object', 'properties': copy.deepcopy(PARAMETERS[name]),
@@ -76,7 +76,7 @@ class CandidateTools:
         if not isinstance(name, str) or name not in PARAMETERS:
             return error_result('TOOL_NOT_ALLOWED')
         properties = PARAMETERS[name]
-        required = set() if name == 'notification_status' else set(properties)
+        required = set() if name in ('notification_status', 'interview_clarify') else set(properties)
         if (not isinstance(arguments, dict) or set(arguments) - set(properties)
                 or not required <= set(arguments)):
             return error_result('INVALID_ARGUMENTS')
@@ -145,7 +145,9 @@ class CandidateTools:
         }[topic]
         return {'ok': True, 'topic': topic, 'message': message}
 
-    async def interview_clarify(self):
-        """意图模糊、相互矛盾或同时要求多项操作时先澄清，不发送通知。"""
+    async def interview_clarify(self, mode: typing.Annotated[str, 'ASK 询问三种需求；DISMISS 表示本次不提交新请求'] = 'ASK'):
+        """意图不明时 ASK；明确表示先不通知或不再求助时 DISMISS。都不发送通知。"""
+        if mode == 'DISMISS':
+            return {'ok': True, 'code': 'DISMISSED', 'message': '好的，本次不再提交新的求助或验收申请。'}
         return {'ok': True, 'code': 'CLARIFY',
                 'message': '请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？'}

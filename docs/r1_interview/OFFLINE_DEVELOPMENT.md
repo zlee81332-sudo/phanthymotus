@@ -18,11 +18,13 @@ python3 agent-core/tools/demo_interview_offline.py
 python3 -m unittest discover -s agent-core/tests -p 'test_interview_*.py' -v
 ```
 
-当前包含 15 项场次计时测试、17 项绑定测试、28 项通知测试、23 项文字工具与评估测试和 25 项运行时测试，共 108 项。绑定测试中的 HMAC 封装只用于构造可验证、可篡改的合成事件，不是飞书验签协议。演示中的内存查询同样只是测试替身。
+当前包含 15 项场次计时测试、17 项绑定测试、28 项通知测试、23 项文字工具与评估测试、25 项运行时测试和 20 项多轮测试，共 128 项。绑定测试中的 HMAC 封装只用于构造可验证、可篡改的合成事件，不是飞书验签协议。演示中的内存查询同样只是测试替身。
 
 另有可选的真实模型文字入口，运行时会使用模型接口，见 [文字交互接入说明](TEXT_INTEGRATION.md)。它与本节不联网的离线测试分开记录；假模型测试不计入识别准确率。
 
 输入路由也可离线演示：`python3 agent-core/tools/demo_interview_ingress.py`。该程序不需要 ROS，模拟实际订阅回调边界并使用假模型，验证双设备、载荷注入、换场及入口撤销，详见 [DDS 输入接入说明](RUNTIME_INTEGRATION.md)。
+
+多轮流程可用 `python3 agent-core/tools/demo_interview_dialogue.py` 离线演示，默认假模型，不访问外部接口；--live 才使用真实模型。详见 [多轮澄清说明](DIALOGUE.md)。
 
 ## 可信边界
 

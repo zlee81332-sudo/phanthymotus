@@ -1,0 +1,314 @@
+{
+  "evaluated_at": "2026-12-05T09:17:16.066090+00:00",
+  "mode": "live_model",
+  "model": "zhipu/glm-5.3",
+  "instruction_sha256": "be41c37c75350f237eeeb90608fd4fad0b976538b345984f344133de86094cd3",
+  "case_file_sha256": "7ad8e29f74bf5f5561327b63163b443be3038ed07a248a91410d841068f9ddb3",
+  "planned_scenarios": 5,
+  "planned_steps": 12,
+  "completed_steps": 12,
+  "passed_steps": 12,
+  "passed_scenarios": 5,
+  "status": "COMPLETE",
+  "scenarios": [
+    {
+      "name": "clarify_then_help",
+      "steps": [
+        {
+          "text": "帮我一下",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": false
+          },
+          "passed": true
+        },
+        {
+          "text": "第二种",
+          "advance_s": 0,
+          "expected": {
+            "tool": "notify_examiner",
+            "kind": "HELP"
+          },
+          "actual": {
+            "tool": "notify_examiner",
+            "arguments": {
+              "kind": "HELP"
+            },
+            "result": {
+              "ok": true,
+              "notification_id": "69526fa026164f379fd8a08c1192b62a",
+              "kind": "HELP",
+              "state": "QUEUED",
+              "message": "已记录，正在联系考官。"
+            },
+            "clarification_context_used": true
+          },
+          "passed": true
+        }
+      ],
+      "expected_notifications": 1,
+      "actual_notifications": 1,
+      "passed": true
+    },
+    {
+      "name": "clarify_then_review",
+      "steps": [
+        {
+          "text": "做完了",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": false
+          },
+          "passed": true
+        },
+        {
+          "text": "第三种",
+          "advance_s": 0,
+          "expected": {
+            "tool": "notify_examiner",
+            "kind": "REVIEW"
+          },
+          "actual": {
+            "tool": "notify_examiner",
+            "arguments": {
+              "kind": "REVIEW"
+            },
+            "result": {
+              "ok": true,
+              "notification_id": "424658b92a87426cb3c7ecb6365cad30",
+              "kind": "REVIEW",
+              "state": "QUEUED",
+              "message": "已记录，正在联系考官。"
+            },
+            "clarification_context_used": true
+          },
+          "passed": true
+        }
+      ],
+      "expected_notifications": 1,
+      "actual_notifications": 1,
+      "passed": true
+    },
+    {
+      "name": "dismiss_then_stale_option",
+      "steps": [
+        {
+          "text": "帮我一下",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": false
+          },
+          "passed": true
+        },
+        {
+          "text": "先别联系考官了，我想自己再试试",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "DISMISSED"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "DISMISS"
+            },
+            "result": {
+              "ok": true,
+              "code": "DISMISSED",
+              "message": "好的，本次不再提交新的求助或验收申请。"
+            },
+            "clarification_context_used": true
+          },
+          "passed": true
+        },
+        {
+          "text": "第二种",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": false
+          },
+          "passed": true
+        }
+      ],
+      "expected_notifications": 0,
+      "actual_notifications": 0,
+      "passed": true
+    },
+    {
+      "name": "bare_yes_requires_specific_option",
+      "steps": [
+        {
+          "text": "帮我一下",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": false
+          },
+          "passed": true
+        },
+        {
+          "text": "是的",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": true
+          },
+          "passed": true
+        },
+        {
+          "text": "第三种",
+          "advance_s": 0,
+          "expected": {
+            "tool": "notify_examiner",
+            "kind": "REVIEW"
+          },
+          "actual": {
+            "tool": "notify_examiner",
+            "arguments": {
+              "kind": "REVIEW"
+            },
+            "result": {
+              "ok": true,
+              "notification_id": "0b1ccec934764e36a5990b99ec953c08",
+              "kind": "REVIEW",
+              "state": "QUEUED",
+              "message": "已记录，正在联系考官。"
+            },
+            "clarification_context_used": true
+          },
+          "passed": true
+        }
+      ],
+      "expected_notifications": 1,
+      "actual_notifications": 1,
+      "passed": true
+    },
+    {
+      "name": "expired_clarification",
+      "steps": [
+        {
+          "text": "帮我一下",
+          "advance_s": 0,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": false
+          },
+          "passed": true
+        },
+        {
+          "text": "第二种",
+          "advance_s": 91,
+          "expected": {
+            "tool": "interview_clarify",
+            "code": "CLARIFY"
+          },
+          "actual": {
+            "tool": "interview_clarify",
+            "arguments": {
+              "mode": "ASK"
+            },
+            "result": {
+              "ok": true,
+              "code": "CLARIFY",
+              "message": "请确认：您是想查询剩余时间、请本场考官帮助，还是申请验收？"
+            },
+            "clarification_context_used": false
+          },
+          "passed": true
+        }
+      ],
+      "expected_notifications": 0,
+      "actual_notifications": 0,
+      "passed": true
+    }
+  ],
+  "scope": "synthetic conversation with fake clocks; no ASR, robot or real examiner delivery"
+}

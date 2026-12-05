@@ -14,8 +14,9 @@ import time
 import uuid
 
 from interview_notifications import InterviewContext, NotificationService
+from interview_dialogue import DialogueAssistant
 from interview_session import SessionError, SessionStore
-from interview_text import ModelError, TextAssistant, ToolChoice
+from interview_text import ModelError, ToolChoice
 from interview_tools import CandidateTools, CandidateTurn, error_result
 from model_privacy import without_model_content_logging
 
@@ -120,6 +121,9 @@ class CandidateRuntime:
             if row['device_id'] != route.device_id or row['tenant_id'] != route.tenant_id:
                 raise SessionError('FORBIDDEN')
             db.execute('INSERT OR IGNORE INTO interview_reserved_topics VALUES (?)', (route.topic,))
+        previous = self._routes.get(route.topic)
+        if previous is not None:
+            self._forget(previous)
         # Always create a new identity so remove/reinstall invalidates in-flight inputs.
         self._routes[route.topic] = SourceRoute(route.topic, route.session_id, route.device_id, route.tenant_id)
         self._reserved.add(route.topic)
@@ -129,8 +133,15 @@ class CandidateRuntime:
         return tuple(sorted(self._reserved))
 
     def remove_route(self, topic):
-        self._routes.pop(topic, None)
+        previous = self._routes.pop(topic, None)
+        if previous is not None:
+            self._forget(previous)
         # Do not fall back to unrestricted tools for a formerly reserved source.
+
+    def _forget(self, route):
+        forget = getattr(self.assistant, 'forget', None)
+        if forget is not None:
+            forget(InterviewContext(route.session_id, route.device_id, route.tenant_id))
 
     async def _publish(self, route, event_id, result):
         payload = {'event_id': event_id, **result}
@@ -138,8 +149,10 @@ class CandidateRuntime:
             payload.update(device_id=route.device_id, session_id=route.session_id)
         try:
             await asyncio.wait_for(self.sink({'type': 'interview_reply', 'payload': payload}), 3)
+            return True
         except Exception:
             self.delivery_failures += 1
+            return False
 
     def _text(self, raw):
         if not isinstance(raw, str) or len(raw) > 16384:
@@ -213,7 +226,9 @@ class CandidateRuntime:
                 result = error_result(str(error))
             except Exception:
                 result = error_result('SERVICE_UNAVAILABLE')
-            await self._publish(incoming.route, incoming.event_id, result)
+            delivered = await self._publish(incoming.route, incoming.event_id, result)
+            if not delivered:
+                self._forget(incoming.route)
         finally:
             self._queue.task_done()
 
@@ -238,6 +253,9 @@ class CandidateRuntime:
         while not self._queue.empty():
             self._queue.get_nowait()
             self._queue.task_done()
+        clear = getattr(self.assistant, 'clear', None)
+        if clear is not None:
+            clear()
 
 
 def from_config(settings, skills, *, llm_call, sink, is_active=lambda: True):
@@ -260,7 +278,8 @@ def from_config(settings, skills, *, llm_call, sink, is_active=lambda: True):
         raise ValueError('invalid interview model timeout')
     sessions = SessionStore(Path(db_path))
     runtime = CandidateRuntime(sessions, NotificationService(sessions),
-                               TextAssistant(MotusIntentModel(llm_call, timeout_s=timeout), skill['instruction']),
+                               DialogueAssistant(MotusIntentModel(llm_call, timeout_s=timeout), skill['instruction'],
+                                                 ttl_s=settings.get('clarification_ttl_s', 90)),
                                sink, queue_size=settings.get('queue_size', 32),
                                max_input_age_s=settings.get('max_input_age_s', 30),
                                min_confidence=settings.get('min_confidence', 0.6), is_active=is_active)
