@@ -1,9 +1,9 @@
 """Internal interview state storage; not an Agent tool or authentication boundary.
 
 Callers must authenticate and authorize operators before invoking management
-methods. bind_verified is reserved for the future trusted binding service after
-challenge consumption and event verification. No production routes register this
-module yet. Timestamps are UTC Unix seconds; clocks are injectable for tests.
+methods. Production binding must use BindingService; bind_verified is a low-level
+seam used by synthetic fixtures. No production routes register this module yet.
+Timestamps are UTC Unix seconds; clocks are injectable for tests.
 """
 
 import math
@@ -114,10 +114,20 @@ class SessionStore:
                        (row['session_id'],))
             row = self._get(db, row['session_id'])
             self._event(db, row, 'EXPIRED', now)
+            self._cancel_pending_notifications(db, row['session_id'], now)
         return row
 
+    @staticmethod
+    def _cancel_pending_notifications(db, session_id, now):
+        # The notification module is optional until its schema has been installed.
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='interview_notifications'").fetchone():
+            db.execute('''UPDATE interview_notifications SET state='CANCELLED', updated_at=?,
+                       lease_token=NULL, lease_until=NULL WHERE session_id=?
+                       AND (state='QUEUED' OR (state='SENDING' AND dispatch_started_at IS NULL))''',
+                       (now, session_id))
+
     def create_pending(self, device_id: str, tenant_id: str) -> dict:
-        """Administrative internal operation; binding challenges are not issued yet."""
+        """Trusted administrative initialization; binding challenges are issued separately."""
         if not device_id or not tenant_id:
             raise SessionError('INVALID_CONTEXT')
         with self._transaction() as db:
@@ -204,6 +214,7 @@ class SessionStore:
                        version=version+1 WHERE session_id=?''', (now, session_id))
             row = self._get(db, session_id)
             self._event(db, row, 'ENDED', now)
+            self._cancel_pending_notifications(db, session_id, now)
             return row
 
     def expire(self, session_id: str, version: int) -> dict:
