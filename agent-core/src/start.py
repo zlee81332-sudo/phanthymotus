@@ -534,6 +534,10 @@ async def lifespan(app):
         print(f'[network] uplink check skipped: {_uplink_error}')
 
     # 启动 DDS topic 订阅（依据 config event.subscribe_topics）
+    from interview_management import from_config as _management_from_config
+    app_api.state.interview_management = _management_from_config(config.main.get('interview_management', {}))
+    from interview_management import check_dashboard_token as _check_interview_token
+    _check_interview_token(app_api.state.interview_management, auth.get_token())
     # Interview inputs are intercepted at the real subscription callback, before
     # collector can merge devices or expose the shared Agent's general tools.
     import client as _interview_client
@@ -542,6 +546,8 @@ async def lifespan(app):
     _interview_runtime = _interview_from_config(
         config.main.get('interview', {}), config.main.get('skills', {}).get('installed', []),
         llm_call=_interview_client.call, sink=_interview_reply, is_active=collector.project_running)
+    from interview_management import check_runtime_database as _check_interview_database
+    _check_interview_database(app_api.state.interview_management, _interview_runtime)
     topics = list(config.main.get('event', {}).get('subscribe_topics', []))
     if _interview_runtime is not None:
         topics = list(dict.fromkeys(topics + list(_interview_runtime.topics)))
@@ -678,6 +684,9 @@ app_api.include_router(api.history.router)
 
 import api.tasks
 app_api.include_router(api.tasks.router)
+
+import api.interview_management
+app_api.include_router(api.interview_management.router)
 
 import api.network
 app_api.include_router(api.network.router)

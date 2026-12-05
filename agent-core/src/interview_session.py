@@ -1,8 +1,8 @@
 """Internal interview state storage; not an Agent tool or authentication boundary.
 
 Callers must authenticate and authorize operators before invoking management
-methods. Production binding must use BindingService; bind_verified is a low-level
-seam used by synthetic fixtures. No production routes register this module yet.
+methods. Binding uses verified events or ManagementService's authenticated admin
+confirmation of a configured identity. bind_verified is a low-level fixture seam.
 Timestamps are UTC Unix seconds; clocks are injectable for tests.
 """
 
@@ -44,6 +44,7 @@ class SessionStore:
                     session_id TEXT PRIMARY KEY,
                     device_id TEXT NOT NULL,
                     tenant_id TEXT NOT NULL,
+                    app_id TEXT NOT NULL DEFAULT '',
                     examiner_ref TEXT,
                     examiner_app_id TEXT NOT NULL DEFAULT '',
                     duration_s INTEGER,
@@ -69,8 +70,10 @@ class SessionStore:
                 if statement.strip():
                     db.execute(statement)
             columns = {row['name'] for row in db.execute('PRAGMA table_info(interview_sessions)')}
-            if 'examiner_app_id' not in columns:
-                db.execute("ALTER TABLE interview_sessions ADD COLUMN examiner_app_id TEXT NOT NULL DEFAULT ''")
+            for column in ('examiner_app_id', 'app_id'):
+                if column not in columns:
+                    db.execute(f"ALTER TABLE interview_sessions ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+            db.execute("UPDATE interview_sessions SET app_id=examiner_app_id WHERE app_id='' AND examiner_app_id<>''")
 
     @contextmanager
     def _transaction(self):
@@ -126,70 +129,77 @@ class SessionStore:
                        AND (state='QUEUED' OR (state='SENDING' AND dispatch_started_at IS NULL))''',
                        (now, session_id))
 
-    def create_pending(self, device_id: str, tenant_id: str) -> dict:
+    def create_pending(self, device_id: str, tenant_id: str, app_id: str = '') -> dict:
         """Trusted administrative initialization; binding challenges are issued separately."""
+        with self._transaction() as db:
+            return self._create_pending(db, device_id, tenant_id, self.clock(), app_id)
+
+    def _create_pending(self, db, device_id, tenant_id, now, app_id=''):
         if not device_id or not tenant_id:
             raise SessionError('INVALID_CONTEXT')
-        with self._transaction() as db:
-            now = self.clock()
-            for old in db.execute('''SELECT * FROM interview_sessions
+        for old in db.execute('''SELECT * FROM interview_sessions
                                   WHERE device_id=? AND state='RUNNING' ''', (device_id,)):
-                self._expire(db, dict(old), now)
-            session_id = uuid.uuid4().hex
-            try:
-                db.execute('''INSERT INTO interview_sessions
-                           (session_id,device_id,tenant_id,state)
-                           VALUES (?,?,?,'PENDING_BIND')''',
-                           (session_id, device_id, tenant_id))
-            except sqlite3.IntegrityError as exc:
-                raise SessionError('CONFLICT') from exc
-            return self._get(db, session_id)
+            self._expire(db, dict(old), now)
+        session_id = uuid.uuid4().hex
+        try:
+            db.execute('''INSERT INTO interview_sessions
+                       (session_id,device_id,tenant_id,app_id,state)
+                       VALUES (?,?,?,?,'PENDING_BIND')''',
+                       (session_id, device_id, tenant_id, app_id))
+        except sqlite3.IntegrityError as exc:
+            raise SessionError('CONFLICT') from exc
+        return self._get(db, session_id)
 
     def bind_verified(self, session_id: str, actor: Examiner) -> dict:
-        """Internal seam; production bindings must use BindingService.redeem."""
+        """Internal fixture seam; trusted services enforce binding authorization."""
         with self._transaction() as db:
             return self._bind(db, session_id, actor)
 
     def _bind(self, db, session_id, actor):
         row = self._get(db, session_id)
         if (not isinstance(actor, Examiner) or actor.tenant_id != row['tenant_id']
-                or not actor.examiner_ref):
+                or not actor.examiner_ref or (row['app_id'] and row['app_id'] != actor.app_id)):
             raise SessionError('FORBIDDEN')
         if row['state'] != 'PENDING_BIND' or row['examiner_ref'] is not None:
             raise SessionError('CONFLICT')
-        db.execute('''UPDATE interview_sessions SET examiner_ref=?, examiner_app_id=?,
+        db.execute('''UPDATE interview_sessions SET examiner_ref=?, examiner_app_id=?,app_id=?,
                    version=version+1 WHERE session_id=?''',
-                   (actor.examiner_ref, actor.app_id, session_id))
+                   (actor.examiner_ref, actor.app_id, actor.app_id, session_id))
         return self._get(db, session_id)
 
     def configure(self, session_id: str, actor: Examiner, duration_s: int) -> dict:
+        with self._transaction() as db:
+            return self._configure(db, session_id, actor, duration_s)
+
+    def _configure(self, db, session_id, actor, duration_s):
         if type(duration_s) is not int or not self.bounds[0] <= duration_s <= self.bounds[1]:
             raise SessionError('INVALID_DURATION')
-        with self._transaction() as db:
-            row = self._get(db, session_id)
-            self._authorize(row, actor)
-            if row['state'] not in ('PENDING_BIND', 'READY'):
-                raise SessionError('CONFLICT')
-            db.execute('''UPDATE interview_sessions SET duration_s=?, state='READY',
+        row = self._get(db, session_id)
+        self._authorize(row, actor)
+        if row['state'] not in ('PENDING_BIND', 'READY'):
+            raise SessionError('CONFLICT')
+        db.execute('''UPDATE interview_sessions SET duration_s=?, state='READY',
                        version=version+1 WHERE session_id=?''', (duration_s, session_id))
-            return self._get(db, session_id)
+        return self._get(db, session_id)
 
     def start(self, session_id: str, actor: Examiner) -> dict:
         with self._transaction() as db:
-            row = self._get(db, session_id)
-            self._authorize(row, actor)
-            now = self.clock()
-            row = self._expire(db, row, now)
-            if row['state'] in ('RUNNING', 'EXPIRED'):
-                return row  # Retries cannot reset a deadline or restart a completed run.
-            if row['state'] != 'READY':
-                raise SessionError('CONFLICT')
-            db.execute('''UPDATE interview_sessions SET state='RUNNING', started_at=?,
+            return self._start(db, session_id, actor, self.clock())
+
+    def _start(self, db, session_id, actor, now):
+        row = self._get(db, session_id)
+        self._authorize(row, actor)
+        row = self._expire(db, row, now)
+        if row['state'] in ('RUNNING', 'EXPIRED'):
+            return row  # Retries cannot reset a deadline or restart a completed run.
+        if row['state'] != 'READY':
+            raise SessionError('CONFLICT')
+        db.execute('''UPDATE interview_sessions SET state='RUNNING', started_at=?,
                        deadline_at=?, version=version+1 WHERE session_id=?''',
                        (now, now + row['duration_s'], session_id))
-            row = self._get(db, session_id)
-            self._event(db, row, 'STARTED', now)
-            return row
+        row = self._get(db, session_id)
+        self._event(db, row, 'STARTED', now)
+        return row
 
     def status(self, session_id: str) -> dict:
         """Internal result; the future tool must enforce device/session scope and redact."""
@@ -202,20 +212,34 @@ class SessionStore:
 
     def end(self, session_id: str, actor: Examiner) -> dict:
         with self._transaction() as db:
-            row = self._get(db, session_id)
-            self._authorize(row, actor)
-            now = self.clock()
-            row = self._expire(db, row, now)
-            if row['state'] in ('EXPIRED', 'ENDED'):
-                return row
-            if row['state'] != 'RUNNING':
-                raise SessionError('CONFLICT')
-            db.execute('''UPDATE interview_sessions SET state='ENDED', ended_at=?,
-                       version=version+1 WHERE session_id=?''', (now, session_id))
-            row = self._get(db, session_id)
-            self._event(db, row, 'ENDED', now)
-            self._cancel_pending_notifications(db, session_id, now)
+            return self._end(db, session_id, actor, self.clock())
+
+    def _end(self, db, session_id, actor, now):
+        row = self._get(db, session_id)
+        self._authorize(row, actor)
+        row = self._expire(db, row, now)
+        if row['state'] in ('EXPIRED', 'ENDED'):
             return row
+        if row['state'] != 'RUNNING':
+            raise SessionError('CONFLICT')
+        db.execute('''UPDATE interview_sessions SET state='ENDED', ended_at=?,
+                       version=version+1 WHERE session_id=?''', (now, session_id))
+        row = self._get(db, session_id)
+        self._event(db, row, 'ENDED', now)
+        self._cancel_pending_notifications(db, session_id, now)
+        return row
+
+    def _void(self, db, session_id, now):
+        """Trusted administrator only; caller enforces role and scope."""
+        row = self._expire(db, self._get(db, session_id), now)
+        if row['state'] in ('EXPIRED', 'ENDED'):
+            return row
+        db.execute("UPDATE interview_sessions SET state='ENDED',ended_at=?,version=version+1 WHERE session_id=?",
+                   (now, session_id))
+        row = self._get(db, session_id)
+        self._event(db, row, 'VOIDED', now)
+        self._cancel_pending_notifications(db, session_id, now)
+        return row
 
     def expire(self, session_id: str, version: int) -> dict:
         """Internal scheduler callback; caller authenticates the scheduler identity."""

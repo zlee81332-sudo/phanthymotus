@@ -1,6 +1,6 @@
 """Offline-testable binding domain, with a fail-closed transport verifier seam.
 
-No live routes/tools are registered. The administrator authenticates before
+No Feishu routes/tools are registered. The administrator authenticates before
 calling issue(). A deployment-owned verifier must authenticate the raw transport
 envelope and return every event field, including the submitted challenge, from
 that authenticated payload. A JSON parser alone is NOT a verifier. This module

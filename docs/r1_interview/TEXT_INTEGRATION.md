@@ -23,7 +23,7 @@ Skill 定义已通过当前源码的 `validate_local_skill` 校验函数。工�
 python3 -W error::ResourceWarning -m unittest discover -s agent-core/tests -p 'test_interview_*.py' -q
 ```
 
-当前共 128 项测试通过，包含 23 项文字与评估测试、25 项运行时测试及 20 项多轮澄清测试；其余为场次、绑定和通知测试。假模型用于验证执行边界，不能证明自然语言识别准确率。
+完整环境现共169项通过，含文字、运行时、多轮、场次、绑定、通知及管理测试。其中18项 HTTP 需 FastAPI/httpx，见 [管理接口](MANAGEMENT.md)。假模型不证明识别准确率。
 
 ## 使用真实模型测试
 
@@ -64,4 +64,4 @@ python3 agent-core/tools/interview_text_demo.py --evaluate --cases-file agent-co
 
 考生回合使用独立受限的工具集合，在 collector 之前分流。仅向现有 Agent 全局工具表追加这几个工具、同时保留 Shell、数据库、通用调度或任意消息发送权限，不能形成可靠的操作边界；Skill 提示词及 requiredTools 字段本身也不是权限控制。现场仍需确认实际 ASR 走已隔离的入口，且没有 MCP SSE 等平行路径把相同输入送入通用 Agent。
 
-后续还需接入真实绑定验证器、后台通知消费者、可信考官管理入口和语音播报。Skill 草稿可审阅，但尚不能仅靠导入该 JSON 获得完整能力。
+可信管理 API 已完成，管理网页与路由同步仍待开发；真实飞书绑定、后台通知消费者和语音播报仍待接入。Skill 草稿不能仅靠导入 JSON 获得完整现场能力。

@@ -90,6 +90,10 @@ async def auth_middleware(request: Request, call_next):
         return await call_next(request)
 
     # Exempt paths
+    # This router always verifies its own scoped per-operator token, including
+    # when Dashboard auth is disabled. Its tokens grant no other Dashboard API.
+    if path == '/api/interview-management' or path.startswith('/api/interview-management/'):
+        return await call_next(request)
     if path == '/api/auth/verify':
         return await call_next(request)
     # The same-host driver reads whether a skill may run unattended before every
