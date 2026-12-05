@@ -7,6 +7,7 @@ All LLM calls should go through `client.call()` to ensure usage is recorded.
 import client.llm
 import perf_log
 import llm_logger as _llm_logger
+from model_privacy import content_logging_enabled
 from uuid import uuid4
 
 # Raw client instance (for direct access if needed)
@@ -72,7 +73,7 @@ async def call(
     # Log request. Diagnostics must never be able to stop the agent loop — a
     # corrupt JSONL file used to raise here and kill every turn before the HTTP
     # call was even attempted.
-    logger = _get_logger_safely()
+    logger = _get_logger_safely() if content_logging_enabled() else None
     if logger is not None:
         await _log_safely(
             logger.log_request(request_id, trace_id, caller_info,

@@ -1,0 +1,16 @@
+{
+  "enabled": false,
+  "db_path": "./resource/interview.db",
+  "queue_size": 32,
+  "max_input_age_s": 30,
+  "model_timeout_s": 30,
+  "min_confidence": 0.6,
+  "routes": [
+    {
+      "topic": "/replace_with_actual_local_asr_topic",
+      "session_id": "replace-with-trusted-created-session-id",
+      "device_id": "replace-with-device-id",
+      "tenant_id": "replace-with-tenant-id"
+    }
+  ]
+}

@@ -534,8 +534,19 @@ async def lifespan(app):
         print(f'[network] uplink check skipped: {_uplink_error}')
 
     # 启动 DDS topic 订阅（依据 config event.subscribe_topics）
-    topics = config.main.get('event', {}).get('subscribe_topics', [])
-    topic_subscriber.start(topics, asyncio.get_event_loop())
+    # Interview inputs are intercepted at the real subscription callback, before
+    # collector can merge devices or expose the shared Agent's general tools.
+    import client as _interview_client
+    from interview_runtime import from_config as _interview_from_config
+    from api.motus_stream import push_event as _interview_reply
+    _interview_runtime = _interview_from_config(
+        config.main.get('interview', {}), config.main.get('skills', {}).get('installed', []),
+        llm_call=_interview_client.call, sink=_interview_reply, is_active=collector.project_running)
+    topics = list(config.main.get('event', {}).get('subscribe_topics', []))
+    if _interview_runtime is not None:
+        topics = list(dict.fromkeys(topics + list(_interview_runtime.topics)))
+    topic_subscriber.start(topics, asyncio.get_event_loop(),
+                           candidate_ingress=_interview_runtime.offer if _interview_runtime else None)
 
     # 订阅 perf_spans topic（用于接收 perception TTS 等异步上报的性能 span）
     from api.inspection import register_topic_internal
@@ -577,6 +588,8 @@ async def lifespan(app):
                 core['project_running'] = False
                 config.main['core'] = core
 
+        if _interview_runtime is not None:
+            _interview_runtime.start()
         tasks = [
             asyncio.create_task(event.llm.run_forever()),
             asyncio.create_task(scheduler.run()),
@@ -585,6 +598,8 @@ async def lifespan(app):
         try:
             yield
         finally:
+            if _interview_runtime is not None:
+                await _interview_runtime.stop()
             for t in tasks:
                 t.cancel()
             await channel_manager.stop()

@@ -42,10 +42,11 @@ def error_result(code):
 
 class CandidateTools:
     def __init__(self, sessions: SessionStore, notifications: NotificationService,
-                 turn: CandidateTurn | None):
+                 turn: CandidateTurn | None, *, execution_guard: typing.Callable[[], None] | None = None):
         self.sessions = sessions
         self.notifications = notifications
         self.turn = turn
+        self.execution_guard = execution_guard
 
     def _context(self):
         if (not isinstance(self.turn, CandidateTurn)
@@ -85,6 +86,8 @@ class CandidateTools:
                     or ('enum' in specification and value not in specification['enum'])):
                 return error_result('INVALID_ARGUMENTS')
         try:
+            if self.execution_guard is not None:
+                self.execution_guard()
             return await getattr(self, name)(**arguments)
         except SessionError as error:
             return error_result(str(error))

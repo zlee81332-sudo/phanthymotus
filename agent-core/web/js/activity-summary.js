@@ -11,6 +11,11 @@
 export function summarizeEvent(event) {
   const p = event.payload || {};
   switch (event.type) {
+    case 'interview_reply': {
+      const device = typeof p.device_id === 'string' ? p.device_id : '本场';
+      const message = typeof p.message === 'string' ? p.message : '面试请求已处理';
+      return _escapeHtml(`${device}：${message}`);
+    }
     case 'mcp_call':       return `${p.tool || ''}(${_trunc(JSON.stringify(p.args || {}), 200)})`;
     case 'mcp_result':     return `← ${_trunc(JSON.stringify(p.result), 400)}`;
     case 'agent_thought':  return p.text || '';
@@ -62,6 +67,12 @@ export function summarizeEvent(event) {
         : (p.online ? '⬤ online' : '○ offline') + (p.mcp_id ? ` [${p.mcp_id}]` : '');
     default:               return _trunc(JSON.stringify(p), 300);
   }
+}
+
+function _escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (value) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[value]));
 }
 
 // **Cuts out of the middle, not off the end.**
