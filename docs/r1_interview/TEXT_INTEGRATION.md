@@ -11,6 +11,7 @@
 | agent-core/skills/r1_interview_assistant.json | Motus Skill 草稿，包含场景说明、工具依赖和交互指令 |
 | agent-core/tools/interview_text_demo.py | 用真实模型识别合成语句，运行于临时数据库；不会发送考官消息 |
 | agent-core/tools/interview_intent_cases.json | 16 条固定合成语句，覆盖时间、求助、验收、管理请求、否定及模糊意图 |
+| agent-core/tools/interview_intent_variants.json | 8 条不同措辞，补充否定、求助、验收、隐私及收件人修改请求 |
 
 Skill 定义已通过当前源码的 `validate_local_skill` 校验函数。工具方法通过当前 `_build_system_tools` 函数的构建检查。测试仅隔离执行这两个纯函数，没有启动完整 Core、安装技能或调用在线导入 API。
 
@@ -22,7 +23,7 @@ Skill 定义已通过当前源码的 `validate_local_skill` 校验函数。工�
 python3 -W error::ResourceWarning -m unittest discover -s agent-core/tests -p 'test_interview_*.py' -q
 ```
 
-本轮共 79 项测试通过。其中 19 项新增测试验证受限工具、事件级去重、拒绝注入身份或收件人、管理说明不改状态、隐私字段过滤、异常脱敏、模型失败不执行操作及工具协议解析。测试中的假模型用于验证执行边界，不能证明自然语言识别准确率。
+当前共 83 项测试通过。其中 23 项文字与评估测试验证受限工具、事件级去重、拒绝注入身份或收件人、管理说明不改状态、隐私字段过滤、异常脱敏、模型失败不执行操作及工具协议解析，并覆盖用例范围和逐条报告保存。测试中的假模型用于验证执行边界，不能证明自然语言识别准确率。
 
 ## 使用真实模型测试
 
@@ -31,9 +32,13 @@ python3 -W error::ResourceWarning -m unittest discover -s agent-core/tests -p 't
 ```sh
 python3 agent-core/tools/interview_text_demo.py --text '我还有多久？'
 python3 agent-core/tools/interview_text_demo.py --evaluate --report /tmp/r1-interview-intent-evaluation.json
+python3 agent-core/tools/interview_text_demo.py --evaluate --start-case 10 --end-case 16 --report /tmp/r1-interview-resume.json
+python3 agent-core/tools/interview_text_demo.py --evaluate --cases-file agent-core/tools/interview_intent_variants.json --report /tmp/r1-interview-variants.json
 ```
 
 也可显式用 `--landing-config` 指定本地 landing 文档，程序只读取其中模型配置并在内存使用，不复制凭据。单条模式及批量模式都使用合成场次和考官，测试结束清理临时数据库。批量模式每条语句调用一次模型，接口失败后停止后续调用，不把未运行项记作通过。
+
+`--start-case` 和 `--end-case` 保留用例原序号，可定向复测失败或未完成的范围。报告在第一条调用前创建，每条结束后原子保存，并记录运行状态、模型名、用例和指令摘要。网络错误细分为超时、DNS、TLS 及其他连接错误，所有错误代码均由本地生成。
 
 程序使用标准兼容 Chat Completions 工具格式，不依赖额外安装 OpenAI SDK。仅接受配置的 HTTPS 地址，拒绝重定向，以免向重定向目标传递凭据。报告不保存凭据、原始供应商响应或模型思考内容。当前客户端只供开发验证，不替换 Motus 的 `decision_core` 客户端。
 

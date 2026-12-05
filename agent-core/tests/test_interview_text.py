@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import socket
+import ssl
 import sys
 import tempfile
 import types
@@ -22,6 +24,8 @@ from interview_notifications import InterviewContext, NotificationService
 from interview_session import Examiner, SessionStore
 from interview_text import CompatibleChatModel, ModelConfig, ModelError, TextAssistant, ToolChoice
 from interview_tools import CandidateTools, CandidateTurn
+sys.path.insert(0, str(ROOT / 'tools'))
+import interview_text_demo
 
 
 class FakeModel:
@@ -204,10 +208,69 @@ class ModelTransport(unittest.TestCase):
             with self.assertRaisesRegex(ModelError, '^HTTP_401$'):
                 asyncio.run(self.model.choose('synthetic', 'instruction', []))
 
+    def test_network_failures_have_specific_sanitized_codes(self):
+        for reason, code in [(TimeoutError('private timeout detail'), 'MODEL_TIMEOUT'),
+                             (socket.gaierror(-3, 'private DNS detail'), 'MODEL_DNS_FAILED'),
+                             (ssl.SSLError('private TLS detail'), 'MODEL_TLS_FAILED'),
+                             (ConnectionRefusedError('private connection detail'), 'MODEL_CONNECTION_FAILED')]:
+            with self.subTest(code=code), patch('urllib.request.build_opener') as build:
+                build.return_value.open.side_effect = urllib.error.URLError(reason)
+                with self.assertRaisesRegex(ModelError, '^' + code + '$'):
+                    asyncio.run(self.model.choose('synthetic', 'instruction', []))
+                self.assertEqual(self.model.last_error, code)
+
     def test_unsafe_or_incomplete_endpoint_configuration_is_rejected(self):
         for url in ['http://synthetic.invalid', 'https://user:password@synthetic.invalid', 'https://synthetic.invalid?key=x']:
             with self.assertRaises(ValueError):
                 CompatibleChatModel(ModelConfig(url, 'key', 'model'))
+
+
+class EvaluationHarness(unittest.TestCase):
+    def test_case_range_preserves_original_indices(self):
+        cases = list(range(16))
+        selected = interview_text_demo.select_cases(cases, 10, None)
+        self.assertEqual([index for index, _ in selected], list(range(10, 17)))
+        for start, end in [(0, 1), (17, None), (10, 9), (1, 17)]:
+            with self.assertRaises(ValueError):
+                interview_text_demo.select_cases(cases, start, end)
+
+    def test_failed_report_encoding_preserves_previous_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'nested/report.json'
+            interview_text_demo.save_report(path, {'completed': 1})
+            with self.assertRaises(TypeError):
+                interview_text_demo.save_report(path, {'not_json': object()})
+            self.assertEqual(json.loads(path.read_text()), {'completed': 1})
+            self.assertEqual(list(path.parent.glob('*.tmp')), [])
+
+    def test_each_case_checkpoints_and_model_error_stops_without_false_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'report.json'
+            test = self
+            class SequencedModel:
+                calls = 0
+                last_error = None
+
+                async def choose(self, text, instruction, tools):
+                    previous = json.loads(path.read_text())
+                    test.assertEqual(previous['completed'], self.calls)
+                    self.calls += 1
+                    if self.calls == 1:
+                        return ToolChoice('interview_guidance', {'topic': 'PAUSE'})
+                    self.last_error = 'MODEL_DNS_FAILED'
+                    raise ModelError(self.last_error)
+
+            args = types.SimpleNamespace(landing_config=None, text=None, start_case=10,
+                                         end_case=12, report=str(path))
+            with patch.object(interview_text_demo, 'load_config', return_value=ModelConfig('https://synthetic.invalid', 'key', 'model')), \
+                    patch.object(interview_text_demo, 'CompatibleChatModel', return_value=SequencedModel()), \
+                    patch('builtins.print'):
+                exit_code = asyncio.run(interview_text_demo.run(args))
+            report = json.loads(path.read_text())
+            self.assertEqual(exit_code, 1)
+            self.assertEqual((report['completed'], report['passed'], report['case_count']), (2, 1, 3))
+            self.assertEqual(report['status'], 'STOPPED_ON_MODEL_ERROR')
+            self.assertEqual(report['cases'][-1]['model_error_code'], 'MODEL_DNS_FAILED')
 
 
 if __name__ == '__main__':

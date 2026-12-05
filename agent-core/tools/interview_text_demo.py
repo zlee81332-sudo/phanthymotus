@@ -8,6 +8,7 @@ read in memory and are not printed or included in evaluation reports.
 import argparse
 import asyncio
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,26 @@ from interview_tools import CandidateTools, CandidateTurn
 
 SKILL_PATH = Path(__file__).resolve().parents[1] / 'skills/r1_interview_assistant.json'
 CASES_PATH = Path(__file__).with_name('interview_intent_cases.json')
+
+
+def select_cases(cases, start, end):
+    end = len(cases) if end is None else end
+    if not 1 <= start <= end <= len(cases):
+        raise ValueError('用例范围无效')
+    return list(enumerate(cases[start - 1:end], start=start))
+
+
+def save_report(path, report):
+    if not path:
+        return
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
+    try:
+        temporary.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def load_config(landing_path=None):
@@ -70,31 +91,42 @@ async def run(args):
         if model.last_error:
             print('模型接口诊断代码：' + model.last_error, flush=True)
         return 0 if result['result'].get('ok') else 1
-    cases = json.loads(CASES_PATH.read_text())
+    cases_path = Path(getattr(args, 'cases_file', None) or CASES_PATH)
+    cases = json.loads(cases_path.read_text())
+    selected = select_cases(cases, args.start_case, args.end_case)
     rows = []
-    for case in cases:
+    report = {'evaluated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'model': config.model, 'total_case_count': len(cases), 'case_count': len(selected),
+              'requested_indices': [index for index, _ in selected],
+              'instruction_sha256': hashlib.sha256(skill['instruction'].encode()).hexdigest(),
+              'case_file_sha256': hashlib.sha256(cases_path.read_bytes()).hexdigest(),
+              'completed': 0, 'passed': 0, 'status': 'RUNNING', 'cases': rows,
+              'scope': 'synthetic text routing only; no ASR, robot, Feishu or deployed Motus verification'}
+    save_report(args.report, report)
+    for index, case in selected:
         started = time.monotonic()
         result = await run_one(model, skill['instruction'], case['text'])
         expected = case['expected']
         passed = (result['tool'] == expected['tool']
                   and all(result['arguments'].get(k) == v for k, v in expected.get('arguments', {}).items())
                   and (result['result'].get('ok') or result['result'].get('code') == 'NO_NOTIFICATION'))
-        rows.append({'text': case['text'], 'expected': expected,
+        rows.append({'case_index': index, 'text': case['text'], 'expected': expected,
                      'actual': {'tool': result['tool'], 'arguments': result['arguments'],
                                 'result': result['result']},
                      'passed': bool(passed), 'elapsed_s': round(time.monotonic() - started, 2)})
-        print(f"{len(rows)}/{len(cases)} {'PASS' if passed else 'FAIL'} {case['text']} → {result['tool']}", flush=True)
+        print(f"用例 {index}（{len(rows)}/{len(selected)}）{'PASS' if passed else 'FAIL'} {case['text']} → {result['tool']}", flush=True)
+        report.update(completed=len(rows), passed=sum(row['passed'] for row in rows))
         if result['result'].get('code') == 'MODEL_UNAVAILABLE':
             rows[-1]['model_error_code'] = model.last_error
+            report['status'] = 'STOPPED_ON_MODEL_ERROR'
+            save_report(args.report, report)
             print('模型接口诊断代码：' + str(model.last_error), flush=True)
             print('模型请求失败，停止后续调用；不把未运行用例记作通过。', flush=True)
             break
-    report = {'evaluated_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              'model': config.model, 'case_count': len(cases), 'completed': len(rows),
-              'passed': sum(row['passed'] for row in rows), 'cases': rows,
-              'scope': 'synthetic text routing only; no ASR, robot, Feishu or deployed Motus verification'}
-    if args.report:
-        Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+        save_report(args.report, report)
+    if report['status'] == 'RUNNING':
+        report['status'] = 'COMPLETE'
+    save_report(args.report, report)
     print(f"结果：{report['passed']}/{report['completed']}，预定 {report['case_count']} 项。", flush=True)
     return 0 if report['passed'] == report['case_count'] else 1
 
@@ -106,6 +138,9 @@ def main():
     mode.add_argument('--text', help='一条合成测试语句；不会建立历史对话')
     mode.add_argument('--evaluate', action='store_true', help='运行固定合成用例，每项调用一次模型')
     parser.add_argument('--report', help='评估结果 JSON 路径；不包含凭据或模型原始响应')
+    parser.add_argument('--start-case', type=int, default=1, help='批量评估的首个用例序号，从 1 开始')
+    parser.add_argument('--end-case', type=int, help='批量评估的末个用例序号，默认到最后一项')
+    parser.add_argument('--cases-file', help='显式指定另一组合成用例 JSON，默认使用固定的 16 项用例')
     args = parser.parse_args()
     try:
         return asyncio.run(run(args))

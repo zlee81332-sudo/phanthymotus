@@ -7,6 +7,8 @@ The HTTP client is for development evaluation and does not replace decision_core
 
 import asyncio
 import json
+import socket
+import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -117,7 +119,13 @@ class CompatibleChatModel:
             raise
         except TimeoutError:
             raise ModelError('MODEL_TIMEOUT') from None
-        except urllib.error.URLError:
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, TimeoutError):
+                raise ModelError('MODEL_TIMEOUT') from None
+            if isinstance(error.reason, socket.gaierror):
+                raise ModelError('MODEL_DNS_FAILED') from None
+            if isinstance(error.reason, ssl.SSLError):
+                raise ModelError('MODEL_TLS_FAILED') from None
             raise ModelError('MODEL_CONNECTION_FAILED') from None
         except json.JSONDecodeError:
             raise ModelError('INVALID_JSON_RESPONSE') from None
