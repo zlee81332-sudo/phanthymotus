@@ -1,0 +1,62 @@
+# R1 面试助理文字交互接入
+
+文字开发入口已经连接真实模型完成部分意图识别验证。模型选择工具，后台校验并执行；面向考生的回复来自工具结果，不直接采用模型生成的操作成功声明。目前没有安装到 Motus 运行实例，也没有接入 ASR、R1 或真实飞书。
+
+## 代码与技能定义
+
+| 文件 | 用途 |
+| --- | --- |
+| agent-core/src/interview_tools.py | 为一个可信输入事件构造考生工具，只开放查询、通知、澄清和管理入口说明 |
+| agent-core/src/interview_text.py | 单轮模型工具选择及参数校验；开发用兼容接口客户端 |
+| agent-core/skills/r1_interview_assistant.json | Motus Skill 草稿，包含场景说明、工具依赖和交互指令 |
+| agent-core/tools/interview_text_demo.py | 用真实模型识别合成语句，运行于临时数据库；不会发送考官消息 |
+| agent-core/tools/interview_intent_cases.json | 16 条固定合成语句，覆盖时间、求助、验收、管理请求、否定及模糊意图 |
+
+Skill 定义已通过当前源码的 `validate_local_skill` 校验函数。工具方法通过当前 `_build_system_tools` 函数的构建检查。测试仅隔离执行这两个纯函数，没有启动完整 Core、安装技能或调用在线导入 API。
+
+## 不需要用户执行的离线验证
+
+开发者运行以下命令检查后台、工具层和模型传输逻辑：
+
+```sh
+python3 -W error::ResourceWarning -m unittest discover -s agent-core/tests -p 'test_interview_*.py' -q
+```
+
+本轮共 79 项测试通过。其中 19 项新增测试验证受限工具、事件级去重、拒绝注入身份或收件人、管理说明不改状态、隐私字段过滤、异常脱敏、模型失败不执行操作及工具协议解析。测试中的假模型用于验证执行边界，不能证明自然语言识别准确率。
+
+## 使用真实模型测试
+
+该步骤会调用模型接口，应只使用合成的机器人技能开发语句。默认需要完整配置同一来源的三个环境变量：`INTERVIEW_LLM_BASE_URL`、`INTERVIEW_LLM_API_KEY` 和 `INTERVIEW_LLM_MODEL`。密钥放在环境或受管配置，不写入源码或报告。
+
+```sh
+python3 agent-core/tools/interview_text_demo.py --text '我还有多久？'
+python3 agent-core/tools/interview_text_demo.py --evaluate --report /tmp/r1-interview-intent-evaluation.json
+```
+
+也可显式用 `--landing-config` 指定本地 landing 文档，程序只读取其中模型配置并在内存使用，不复制凭据。单条模式及批量模式都使用合成场次和考官，测试结束清理临时数据库。批量模式每条语句调用一次模型，接口失败后停止后续调用，不把未运行项记作通过。
+
+程序使用标准兼容 Chat Completions 工具格式，不依赖额外安装 OpenAI SDK。仅接受配置的 HTTPS 地址，拒绝重定向，以免向重定向目标传递凭据。报告不保存凭据、原始供应商响应或模型思考内容。当前客户端只供开发验证，不替换 Motus 的 `decision_core` 客户端。
+
+真实模型的本轮结果见 [模型识别验证记录](MODEL_EVALUATION.md)。
+
+## 工具执行边界
+
+| 工具 | 模型可提供的参数 | 后台行为 |
+| --- | --- | --- |
+| interview_status | 无 | 校验本场上下文，读取状态及剩余时间 |
+| notify_examiner | kind 为 HELP 或 REVIEW | 从可信事件生成请求去重键；收件人由本场绑定决定 |
+| notification_status | 可选的通知 ID | 留空查询本场最近一次通知；指定 ID 仍须属于本场 |
+| interview_guidance | 管理请求类型 | 说明可信操作入口或首版限制，不修改任何考试状态 |
+| interview_clarify | 无 | 返回澄清问题，不提交通知 |
+
+场次、设备、租户和输入事件 ID 通过 `CandidateTurn` 注入，不是模型参数。一个模型响应最多执行一个工具调用；多调用响应、没有工具调用或纯文字的成功声明都会退回澄清。未知工具、额外参数和非法枚举均拒绝。工具或模型异常不会导致通知发送，也不会输出供应商诊断内容。
+
+文字入口当前按单轮处理，不保留对话历史。对于“就刚才那个”等依赖前文的表达，应先澄清；多轮确认和会话历史需要后续单独实现并验证。
+
+## Motus 运行时接入条件
+
+`CandidateTools.named_functions()` 可交给当前 `_build_system_tools` 构建工具定义，但尚未修改全局系统工具表。正式接入时，必须由可信的入站路由选择场次及设备，并按每个输入事件构造独立的 `CandidateTurn`。不可根据模型或候选人文本创建这个上下文。
+
+考生回合应使用独立受限的工具集合。仅向现有 Agent 全局工具表追加这几个工具、同时保留 Shell、数据库、通用调度或任意消息发送权限，不能形成可靠的操作边界；Skill 提示词及 requiredTools 字段本身也不是权限控制。当前 Core 会聚合多来源事件，必须先确定可信的来源映射与考生回合隔离方式，再接入主循环，避免混用考官、考生和其他设备上下文。
+
+后续还需接入真实绑定验证器、后台通知消费者、可信考官管理入口和语音播报。Skill 草稿可审阅，但尚不能仅靠导入该 JSON 获得完整能力。
