@@ -26,6 +26,7 @@ class Examiner:
 
     tenant_id: str
     examiner_ref: str
+    app_id: str = ''
 
 
 class SessionStore:
@@ -38,12 +39,13 @@ class SessionStore:
         self.clock = clock
         self.bounds = min_duration_s, max_duration_s
         with self._transaction() as db:
-            db.executescript('''
+            schema = '''
                 CREATE TABLE IF NOT EXISTS interview_sessions (
                     session_id TEXT PRIMARY KEY,
                     device_id TEXT NOT NULL,
                     tenant_id TEXT NOT NULL,
                     examiner_ref TEXT,
+                    examiner_app_id TEXT NOT NULL DEFAULT '',
                     duration_s INTEGER,
                     state TEXT NOT NULL CHECK (state IN
                         ('PENDING_BIND','READY','RUNNING','EXPIRED','ENDED')),
@@ -62,7 +64,13 @@ class SessionStore:
                     created_at REAL NOT NULL,
                     PRIMARY KEY (session_id, event_type)
                 );
-            ''')
+            '''
+            for statement in schema.split(';'):
+                if statement.strip():
+                    db.execute(statement)
+            columns = {row['name'] for row in db.execute('PRAGMA table_info(interview_sessions)')}
+            if 'examiner_app_id' not in columns:
+                db.execute("ALTER TABLE interview_sessions ADD COLUMN examiner_app_id TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def _transaction(self):
@@ -90,7 +98,8 @@ class SessionStore:
     def _authorize(row, actor):
         if (not isinstance(actor, Examiner) or not actor.examiner_ref
                 or actor.tenant_id != row['tenant_id']
-                or actor.examiner_ref != row['examiner_ref']):
+                or actor.examiner_ref != row['examiner_ref']
+                or actor.app_id != row['examiner_app_id']):
             raise SessionError('FORBIDDEN')
 
     @staticmethod
@@ -127,17 +136,21 @@ class SessionStore:
             return self._get(db, session_id)
 
     def bind_verified(self, session_id: str, actor: Examiner) -> dict:
-        """Internal seam for verified bindings; does not verify a Feishu event itself."""
+        """Internal seam; production bindings must use BindingService.redeem."""
         with self._transaction() as db:
-            row = self._get(db, session_id)
-            if (not isinstance(actor, Examiner) or actor.tenant_id != row['tenant_id']
-                    or not actor.examiner_ref):
-                raise SessionError('FORBIDDEN')
-            if row['state'] != 'PENDING_BIND' or row['examiner_ref'] is not None:
-                raise SessionError('CONFLICT')
-            db.execute('''UPDATE interview_sessions SET examiner_ref=?, version=version+1
-                       WHERE session_id=?''', (actor.examiner_ref, session_id))
-            return self._get(db, session_id)
+            return self._bind(db, session_id, actor)
+
+    def _bind(self, db, session_id, actor):
+        row = self._get(db, session_id)
+        if (not isinstance(actor, Examiner) or actor.tenant_id != row['tenant_id']
+                or not actor.examiner_ref):
+            raise SessionError('FORBIDDEN')
+        if row['state'] != 'PENDING_BIND' or row['examiner_ref'] is not None:
+            raise SessionError('CONFLICT')
+        db.execute('''UPDATE interview_sessions SET examiner_ref=?, examiner_app_id=?,
+                   version=version+1 WHERE session_id=?''',
+                   (actor.examiner_ref, actor.app_id, session_id))
+        return self._get(db, session_id)
 
     def configure(self, session_id: str, actor: Examiner, duration_s: int) -> dict:
         if type(duration_s) is not int or not self.bounds[0] <= duration_s <= self.bounds[1]:

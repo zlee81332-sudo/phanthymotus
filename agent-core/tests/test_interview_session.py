@@ -1,6 +1,7 @@
 """Offline state and restart tests. No imports of the live runtime or drivers."""
 
 import concurrent.futures
+from contextlib import closing
 import pathlib
 import sqlite3
 import sys
@@ -30,7 +31,7 @@ class InterviewSessions(unittest.TestCase):
         return self.store.start(self.session, self.actor)
 
     def count_event(self, kind):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db:
             return db.execute('SELECT count(*) FROM interview_events WHERE event_type=?',
                               (kind,)).fetchone()[0]
 

@@ -30,6 +30,14 @@ Driver 当前工作树 `unitree/r1/driver.yaml:18`、`:19`、`:32` 分别声明 
 
 保留的既有修改：`unitree/r1/config.yaml`、`device.py`、`driver.yaml`、`main.py`。保留的未跟踪文件：`unitree/r1/tests/README-greet.md`、`test_greet.py`。
 
+## 远程基线同步
+
+2026 年 12 月 5 日执行 `git fetch origin --prune` 后，`origin/main` 为 `34933a2`。相对原基线有 44 个文件变化，已将专用开发分支 rebase 到该提交。仓库为浅克隆，不能只根据提交计数判断实际变更范围。
+
+上述关键文件中仅 `scheduler.py` 有上游变化，主要新增静态任务管理；`add_once` 的接口保持不变，其当前入口为 `agent-core/src/scheduler.py:89`。其余已列 Core 文件内容未变。原工作目录仍保留原分支，Driver 未作修改。
+
+现有 `agent-core/src/channel/adapters/feishu.py` 的 `_handle_message_event` 和 `InboundMessage` 传递了发送者与消息 ID，但当前通用载荷未包含绑定服务需要的完整租户、应用、事件 ID 和事件时间。真实接入需从受信 SDK 事件与部署配置补齐，不能将候选人文本当作身份依据。
+
 ## 环境与集成缺口
 
 现场设备型号细分、驱动镜像、固件、Scheduler 实际数据位置、飞书应用权限、测试租户与账号均待现场核对。未读取或复制部署密钥值。尚未修改 Core 启动流程、注册新工具、操作画布或向飞书发送真实消息。
