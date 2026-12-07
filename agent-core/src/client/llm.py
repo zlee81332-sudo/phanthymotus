@@ -97,9 +97,6 @@ async def _log_request(request: httpx.Request):
     「网络不通」并触发三次重试。所以这里既要保证文件名合法（模型名可能带厂商前缀
     的斜杠，如 zai-org/glm-5.2），也要整体吞掉异常——调试日志不该拖垮真实请求。
     """
-    from model_privacy import content_logging_enabled
-    if not content_logging_enabled():
-        return
     try:
         if not request.content:
             return
@@ -769,8 +766,7 @@ class Client():
                 return msg
             except Exception as e:
                 elapsed = time.perf_counter() - t0
-                from model_privacy import error_detail
-                print(f'[llm] {model} @ {url} failed after {elapsed:.2f}s: {error_detail(e)}')
+                print(f'[llm] {model} @ {url} failed after {elapsed:.2f}s: {type(e).__name__}: {e}')
                 raise
             finally:
                 # CancelledError 走不到上面的 except（它是 BaseException），
@@ -815,8 +811,7 @@ class Client():
                             msg['tool_calls'] = [tc.to_dict() for tc in m.tool_calls]
                         except Exception:
                             pass
-                    from model_privacy import error_detail
-                    print(f'[llm] WARNING: message.to_dict() failed ({error_detail(parse_err)}), using fallback parse')
+                    print(f'[llm] WARNING: message.to_dict() failed ({parse_err}), using fallback parse')
                 msg = _finalize_message(msg)
                 _attach_reasoning(msg, _attr(response.choices[0].message,
                                              'reasoning_content', '') or '')
@@ -826,8 +821,7 @@ class Client():
                 return msg
             except Exception as e:
                 elapsed = time.perf_counter() - t0
-                from model_privacy import error_detail
-                print(f'[llm] {model} @ {url} failed after {elapsed:.2f}s: {error_detail(e)}')
+                print(f'[llm] {model} @ {url} failed after {elapsed:.2f}s: {type(e).__name__}: {e}')
                 raise
 
         async def _go(client, model, think_mode: bool, attempt: int = 0,

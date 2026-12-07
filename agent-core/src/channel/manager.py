@@ -225,7 +225,6 @@ class ChannelManager:
     """管理所有 channel adapter 的生命周期和消息路由。"""
 
     def __init__(self):
-        self.interview_feishu_commands = None
         self._adapters: dict[str, ChannelAdapter] = {}  # channel_id → adapter
         self._active_input_channels: set[str] = set()
         self._active_output_channels: set[str] = set()
@@ -455,10 +454,6 @@ class ChannelManager:
     def active_output_channels(self) -> set[str]:
         return self._active_output_channels
 
-    def get_adapter(self, channel_id: str):
-        """Internal integration lookup; callers must enforce their own scope."""
-        return self._adapters.get(channel_id)
-
     async def start(self):
         """启动所有 enabled 的 channel adapters，并拉起 watchdog。"""
         for ch_cfg in _get_channel_configs():
@@ -598,10 +593,6 @@ class ChannelManager:
                 return False, f'channel "{channel_id}" not connected: {last_reason}'
             await asyncio.sleep(0.5)
 
-    async def _intercept_interview_feishu(self, adapter, raw):
-        handler = self.interview_feishu_commands
-        return await handler.handle(adapter, raw) if handler is not None else False
-
     async def _start_adapter(self, ch_cfg: dict, retries: int = 3, delay: float = 5.0):
         """为单个 channel 配置启动 adapter，带重试。"""
         channel_id = ch_cfg['id']
@@ -622,9 +613,6 @@ class ChannelManager:
             config=adapter_config,
             on_message=self._on_inbound_message,
         )
-
-        if platform == 'feishu':
-            adapter._interview_ingress = self._intercept_interview_feishu
 
         if getattr(cls, 'SINGLE_SESSION', False):
             if channel_id in self._starting:

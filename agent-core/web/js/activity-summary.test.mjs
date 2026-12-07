@@ -14,19 +14,6 @@ import assert from 'node:assert/strict';
 
 import { summarizeEvent } from './activity-summary.js';
 
-test('面试回复显示设备和反馈，不暴露内部场次与通知字段', () => {
-  assert.equal(summarizeEvent({ type: 'interview_reply', payload: {
-    device_id: 'R1 A', message: '已记录，正在联系考官。',
-    session_id: 'internal-session', notification_id: 'internal-notification',
-  } }), 'R1 A：已记录，正在联系考官。');
-});
-
-test('面试回复的设备与文字在 HTML 活动行中安全显示', () => {
-  assert.equal(summarizeEvent({ type: 'interview_reply', payload: {
-    device_id: '<device>', message: '<img src=x onerror=alert(1)>',
-  } }), '&lt;device&gt;：&lt;img src=x onerror=alert(1)&gt;');
-});
-
 test('背景语音带上说话人、语种和情绪', () => {
   assert.equal(
     summarizeEvent({ type: 'asr_background', payload: {

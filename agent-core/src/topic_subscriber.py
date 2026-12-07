@@ -25,28 +25,12 @@ _node = None
 _loop: asyncio.AbstractEventLoop | None = None
 _subscriptions: dict = {}  # topic -> subscription object
 _lock = threading.Lock()
-_candidate_ingress = None
 
 
-async def _deliver_topic(topic: str, text: str):
-    """Preserve actual subscription provenance before generic event collection."""
-    if _candidate_ingress is not None:
-        # Never fall back to the shared Agent if a reserved ingress fails.
-        try:
-            if await _candidate_ingress(topic, text):
-                return
-        except Exception:
-            log.error('[topic_sub] candidate ingress failed; event not forwarded')
-            return
-    import event_bus
-    await event_bus.enqueue(source=f'dds:{topic}', text=text)
-
-
-def start(topics: list[str], loop: asyncio.AbstractEventLoop, *, candidate_ingress=None):
+def start(topics: list[str], loop: asyncio.AbstractEventLoop):
     """启动后台线程，订阅给定的 DDS topic 列表。"""
-    global _loop, _candidate_ingress
+    global _loop
     _loop = loop
-    _candidate_ingress = candidate_ingress
 
     if not _HAS_RCLPY:
         log.warning('[topic_sub] rclpy not available, DDS subscription disabled')
@@ -81,7 +65,7 @@ def _spin(topics: list[str], loop: asyncio.AbstractEventLoop):
             String,
             topic,
             lambda msg, t=topic: asyncio.run_coroutine_threadsafe(
-                _deliver_topic(t, msg.data),
+                event_bus.enqueue(source=f'dds:{t}', text=msg.data),
                 loop,
             ),
             qos,
@@ -123,7 +107,7 @@ def subscribe(topic: str):
         String,
         topic,
         lambda msg, t=topic: asyncio.run_coroutine_threadsafe(
-            _deliver_topic(t, msg.data),
+            event_bus.enqueue(source=f'dds:{t}', text=msg.data),
             loop,
         ),
         qos,

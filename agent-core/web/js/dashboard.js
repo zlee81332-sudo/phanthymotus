@@ -4,7 +4,6 @@
  */
 
 import { connectMotus, onMotusEvent, offMotusEvent } from './motus-stream.js';
-import { summarizeEvent as summarizeActivityEvent } from './activity-summary.js';
 import { ActivityRenderer } from './renderers/activity.js';
 import { TextRenderer }     from './renderers/text.js';
 import { VideoRenderer }    from './renderers/video.js';
@@ -556,7 +555,6 @@ function appendActivityEntry(event) {
 function summarize(event) {
   const p = event.payload || {};
   switch (event.type) {
-    case 'interview_reply': return summarizeActivityEvent(event);
     case 'mcp_call':      return `${p.tool || ''}(${truncate(JSON.stringify(p.args || {}), 80)})`;
     case 'mcp_result':    return `← ${truncate(JSON.stringify(p.result), 100)}`;
     case 'agent_thought': return p.text || '';

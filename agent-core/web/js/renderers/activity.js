@@ -1,5 +1,4 @@
 /** activity.js — Default renderer: shows MCP request/response timeline */
-import { summarizeEvent } from '../activity-summary.js';
 export const ActivityRenderer = {
   name: 'activity',
   canRender: (hint) => !hint
@@ -62,7 +61,6 @@ export const ActivityRenderer = {
 function _summarize(event) {
   const p = event.payload || {};
   switch (event.type) {
-    case 'interview_reply': return summarizeEvent(event);
     case 'mcp_call':     return `${p.tool}(${JSON.stringify(p.args || {})})`;
     case 'mcp_result':   return `← ${_truncate(JSON.stringify(p.result), 120)}`;
     case 'agent_thought': return p.text || '';

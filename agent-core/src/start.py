@@ -534,37 +534,8 @@ async def lifespan(app):
         print(f'[network] uplink check skipped: {_uplink_error}')
 
     # 启动 DDS topic 订阅（依据 config event.subscribe_topics）
-    from interview_management import from_config as _management_from_config
-    app_api.state.interview_management = _management_from_config(config.main.get('interview_management', {}))
-    from interview_management import check_dashboard_token as _check_interview_token
-    _check_interview_token(app_api.state.interview_management, auth.get_token())
-    # Interview inputs are intercepted at the real subscription callback, before
-    # collector can merge devices or expose the shared Agent's general tools.
-    import client as _interview_client
-    from interview_runtime import from_config as _interview_from_config
-    from api.motus_stream import push_event as _interview_reply
-    _interview_runtime = _interview_from_config(
-        config.main.get('interview', {}), config.main.get('skills', {}).get('installed', []),
-        llm_call=_interview_client.call, sink=_interview_reply, is_active=collector.project_running)
-    from interview_management import check_runtime_database as _check_interview_database
-    _check_interview_database(app_api.state.interview_management, _interview_runtime)
-    from interview_lifecycle import from_services as _lifecycle_from_services
-    _interview_lifecycle = _lifecycle_from_services(
-        app_api.state.interview_management, _interview_runtime, config.main.get('interview_lifecycle'))
-    from interview_feishu import from_config as _feishu_notices_from_config
-    _interview_notices = _feishu_notices_from_config(
-        config.main.get('interview_feishu'), app_api.state.interview_management, _interview_runtime,
-        channel_configs=config.main.get('channel_configs', []), resolve=channel_manager.get_adapter)
-    from interview_feishu_commands import from_config as _feishu_commands_from_config
-    _interview_commands = _feishu_commands_from_config(
-        config.main.get('interview_feishu_commands'), app_api.state.interview_management,
-        channel_configs=config.main.get('channel_configs', []))
-    channel_manager.interview_feishu_commands = _interview_commands
-    topics = list(config.main.get('event', {}).get('subscribe_topics', []))
-    if _interview_runtime is not None:
-        topics = list(dict.fromkeys(topics + list(_interview_runtime.topics)))
-    topic_subscriber.start(topics, asyncio.get_event_loop(),
-                           candidate_ingress=_interview_runtime.offer if _interview_runtime else None)
+    topics = config.main.get('event', {}).get('subscribe_topics', [])
+    topic_subscriber.start(topics, asyncio.get_event_loop())
 
     # 订阅 perf_spans topic（用于接收 perception TTS 等异步上报的性能 span）
     from api.inspection import register_topic_internal
@@ -606,33 +577,17 @@ async def lifespan(app):
                 core['project_running'] = False
                 config.main['core'] = core
 
-        tasks = []
+        tasks = [
+            asyncio.create_task(event.llm.run_forever()),
+            asyncio.create_task(scheduler.run()),
+            asyncio.create_task(daily_summary.run()),
+        ]
         try:
-            if _interview_lifecycle is not None:
-                await _interview_lifecycle.start()
-            if _interview_runtime is not None:
-                _interview_runtime.start()
-            if _interview_notices is not None:
-                _interview_notices.start()
-            tasks = [
-                asyncio.create_task(event.llm.run_forever()),
-                asyncio.create_task(scheduler.run()),
-                asyncio.create_task(daily_summary.run()),
-            ]
             yield
         finally:
-            if _interview_commands is not None:
-                await _interview_commands.stop()
-            if _interview_runtime is not None:
-                await _interview_runtime.stop()
-            if _interview_notices is not None:
-                await _interview_notices.stop()
-            if _interview_lifecycle is not None:
-                await _interview_lifecycle.stop()
             for t in tasks:
                 t.cancel()
             await channel_manager.stop()
-            channel_manager.interview_feishu_commands = None
             from peer.registry import registry as peer_registry
             await peer_registry.stop()
             from peer import dds_state
@@ -708,9 +663,6 @@ app_api.include_router(api.history.router)
 
 import api.tasks
 app_api.include_router(api.tasks.router)
-
-import api.interview_management
-app_api.include_router(api.interview_management.router)
 
 import api.network
 app_api.include_router(api.network.router)

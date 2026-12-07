@@ -112,15 +112,12 @@ class FeishuAdapter(ChannelAdapter):
     def __init__(self, channel_id: str, platform: str, config: dict,
                  on_message: OnMessageCallback):
         super().__init__(channel_id, platform, config, on_message)
-        self._interview_ingress = None  # Internal SDK-only management hook, never from payload/config.
         self._client = None                       # lark ws client
         self._thread: threading.Thread | None = None
         self._sdk_loop: asyncio.AbstractEventLoop | None = None
         self._loop: asyncio.AbstractEventLoop | None = None   # main app loop
         self._token = ''
         self._token_expire = 0.0
-        self._interview_token = ''
-        self._interview_token_expire = 0.0
         self._token_lock = asyncio.Lock()
         self._probe_ok = False
         self._probe_err = ''
@@ -140,7 +137,7 @@ class FeishuAdapter(ChannelAdapter):
     def _domain(self) -> str:
         return (self.config.get('domain') or _DEFAULT_DOMAIN).rstrip('/')
 
-    async def _tenant_token(self, force: bool = False, *, allow_redirects: bool = True) -> str:
+    async def _tenant_token(self, force: bool = False) -> str:
         async with self._token_lock:
             if not force and self._token and time.time() < self._token_expire:
                 return self._token
@@ -151,8 +148,7 @@ class FeishuAdapter(ChannelAdapter):
             url = f'{self._domain}/open-apis/auth/v3/tenant_access_token/internal'
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
-                async with s.post(url, json=payload,
-                                  **({} if allow_redirects else {'allow_redirects': False})) as resp:
+                async with s.post(url, json=payload) as resp:
                     data = await resp.json(content_type=None)
             code = data.get('code', -1)
             if code != 0:
@@ -455,23 +451,6 @@ class FeishuAdapter(ChannelAdapter):
         if failures:
             raise PartialSendError(sent, failures)
 
-    async def _interview_tenant_token(self):
-        """Send-only OAuth token, cached separately from general Channel tokens."""
-        from interview_feishu_oauth import request_tenant_token
-        async with self._token_lock:
-            if self._interview_token and time.time() < self._interview_token_expire:
-                return self._interview_token
-            grant = await request_tenant_token(self.config.get('app_id', ''), self.config.get('app_secret', ''))
-            self._interview_token = grant.access_token
-            self._interview_token_expire = time.time() + max(0, grant.expires_in - 60)
-            return self._interview_token
-
-    async def send_interview_notice(self, open_id: str, text: str, notification_id: str,
-                                    *, expected_app_id: str | None = None) -> str:
-        """Internal fixed-recipient notice; returns an API acceptance message ID."""
-        from interview_feishu import send_private_notice
-        return await send_private_notice(self, open_id, text, notification_id, expected_app_id=expected_app_id)
-
     async def _send_raw(self, chat_id: str, msg_type: str, content: dict) -> None:
         await self._request(
             'POST', '/open-apis/im/v1/messages',
@@ -569,12 +548,6 @@ class FeishuAdapter(ChannelAdapter):
                 })
 
             raw = {
-                'app_id': getattr(getattr(data, 'header', None), 'app_id', '') or '',
-                'tenant_id': getattr(getattr(data, 'header', None), 'tenant_key', '') or '',
-                'event_type': getattr(getattr(data, 'header', None), 'event_type', '') or '',
-                'sender_tenant': getattr(sender, 'tenant_key', '') or '',
-                'sender_open_id': getattr(sender_id_obj, 'open_id', '') or '',
-                'create_time': getattr(message, 'create_time', '') or '',
                 'message_id': getattr(message, 'message_id', '') or '',
                 'message_type': getattr(message, 'message_type', '') or '',
                 'content': getattr(message, 'content', '') or '',
@@ -619,8 +592,6 @@ class FeishuAdapter(ChannelAdapter):
     async def _process_event(self, raw: dict) -> None:
         """在主 loop 上解析消息、下载附件、回调 manager。"""
         try:
-            if self._interview_ingress is not None and await self._interview_ingress(self, raw):
-                return
             sender_type = raw.get('sender_type', '')
             if sender_type not in ('user', 'bot', 'app'):
                 return
