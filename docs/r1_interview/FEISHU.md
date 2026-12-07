@@ -84,3 +84,5 @@
 实际类联查命令：`.venv-interview-tests/bin/python agent-core/tools/check_interview_feishu_channel.py`。该检查修正并覆盖了适配器运行状态属性的兼容问题，不仅使用模拟类。
 
 已新增独立的[本人绑定测试入口](LIVE_BINDING_TEST.md)，用于当前用户的测试应用；真实身份验收尚未完成。该入口没有替换生产Channel入站认证，也未增加飞书管理指令。
+
+已新增[本人单次通知测试](SELF_NOTICE_TEST.md)。首轮真实尝试未成功，认证错误21001且无令牌；没有将模拟通过或绑定成功记为真人通知成功。
