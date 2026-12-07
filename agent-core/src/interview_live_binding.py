@@ -15,14 +15,17 @@ from interview_management import ManagementService, OperatorRegistry
 from interview_session import SessionError
 
 
-def sdk_message(data, app_id):
+def sdk_message(data, app_id, *, allow_external=False):
     """Called from SDK long-connection callback; JSON parsing alone isn't trust."""
     header=data.header; event=data.event; sender=event.sender; message=event.message
     if (header.app_id!=app_id or header.event_type!='im.message.receive_v1'
             or sender.sender_type!='user' or message.chat_type!='p2p' or message.message_type!='text'):
         raise ValueError('invalid binding event scope')
     tenant=header.tenant_key
-    if not isinstance(tenant,str) or not 1<=len(tenant)<=256 or sender.tenant_key!=tenant:
+    sender_tenant=getattr(sender,'tenant_key',None)
+    if (not isinstance(tenant,str) or not 1<=len(tenant)<=256
+            or not isinstance(sender_tenant,str) or not 1<=len(sender_tenant)<=256
+            or (not allow_external and sender_tenant!=tenant)):
         raise ValueError('invalid binding tenant')
     open_id=sender.sender_id.open_id
     if not isinstance(open_id,str) or not re.fullmatch(r'ou_[A-Za-z0-9_-]{1,128}',open_id):
@@ -30,14 +33,18 @@ def sdk_message(data, app_id):
     if not isinstance(message.content,str) or len(message.content)>1024:raise ValueError('invalid content')
     content=json.loads(message.content)
     text=content.get('text') if isinstance(content,dict) else None
-    if not isinstance(text,str) or not re.fullmatch(r'绑定 [A-Za-z0-9_-]{32}',text.strip()):
+    if not isinstance(text,str) or not re.fullmatch(r'绑定 [A-Za-z0-9_-]{8,64}',text.strip()):
         raise ValueError('not a binding challenge')
     occurred=float(message.create_time)/1000
     if not math.isfinite(occurred):raise ValueError('invalid event time')
     if not isinstance(header.event_id,str) or not 1<=len(header.event_id)<=256:
         raise ValueError('invalid event identity')
-    return dict(app_id=app_id,tenant_id=tenant,open_id=open_id,event_id=header.event_id,
+    result=dict(app_id=app_id,tenant_id=tenant,open_id=open_id,event_id=header.event_id,
                 occurred_at=occurred,challenge=text.strip()[3:])
+    if allow_external:
+        result['sender_tenant']=sender_tenant
+        result['external']=sender_tenant!=tenant
+    return result
 
 
 class LiveBindingAttempt:

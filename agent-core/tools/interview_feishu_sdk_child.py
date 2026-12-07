@@ -15,6 +15,7 @@ from interview_live_binding import sdk_message
 def main():
     config=json.loads(sys.stdin.readline())
     app_id=config['app_id']; secret=config.pop('secret')
+    allow_external=config.get('allow_external') is True
     logging.disable(logging.CRITICAL)
     loop=asyncio.new_event_loop();asyncio.set_event_loop(loop)
     import lark_oapi as lark
@@ -32,7 +33,7 @@ def main():
     ws.requests.post=bounded_post
     def emit(value):print(json.dumps(value,ensure_ascii=False),flush=True)
     def callback(data):
-        try:emit({'type':'identity','value':sdk_message(data,app_id)})
+        try:emit({'type':'identity','value':sdk_message(data,app_id,allow_external=allow_external)})
         except Exception:pass  # Irrelevant messages never leave the SDK child.
     handler=lark.EventDispatcherHandler.builder('','').register_p2_im_message_receive_v1(callback).build()
     client=lark.ws.Client(app_id=app_id,app_secret=secret,event_handler=handler,log_level=lark.LogLevel.ERROR)

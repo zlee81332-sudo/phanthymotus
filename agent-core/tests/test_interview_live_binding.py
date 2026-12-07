@@ -103,6 +103,24 @@ class LiveBinding(unittest.TestCase):
         data=event(self.attempt.challenge);data.event.message.content=data.event.message.content[:-1]+',"open_id":"ou_forged"}'
         self.assertEqual(sdk_message(data,'cli_test')['open_id'],'ou_examiner')
 
+    def test_external_sender_allowed_only_in_roster_mode(self):
+        data=event(self.attempt.challenge);data.event.sender.tenant_key='tenant_external'
+        with self.assertRaises(ValueError):sdk_message(data,'cli_test')
+        value=sdk_message(data,'cli_test',allow_external=True)
+        self.assertTrue(value['external']);self.assertEqual(value['sender_tenant'],'tenant_external')
+        self.assertEqual(value['tenant_id'],'tenant')
+        same=event(self.attempt.challenge)
+        self.assertFalse(sdk_message(same,'cli_test',allow_external=True)['external'])
+
+    def test_short_binding_code_is_forwarded_but_not_a_session_challenge(self):
+        value=sdk_message(event('shortcode123'),'cli_test')
+        self.assertEqual(value['challenge'],'shortcode123')
+        self.assertFalse(self.attempt.accept_sdk_message(value))
+
+    def test_missing_sender_tenant_rejected_even_for_external_mode(self):
+        data=event(self.attempt.challenge);del data.event.sender.tenant_key
+        with self.assertRaises(ValueError):sdk_message(data,'cli_test',allow_external=True)
+
     def test_status_hides_full_provider_identity_and_never_stores_plain_challenge(self):
         self.attempt.accept_sdk_message(self.value());status=self.attempt.status()
         self.assertNotIn('ou_examiner',str(status))
