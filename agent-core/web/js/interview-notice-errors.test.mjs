@@ -6,3 +6,4 @@ test('missing parameter and app status point to different causes',()=>{assert.ma
 test('provider text and nonnumeric injected code never reach the UI',()=>{const message=noticeErrorMessage({detail:{code:'TEST_AUTHENTICATION_FAILED',diagnostic:{code:'injected-secret',error_description:'private text'}}});assert.doesNotMatch(message,/injected|private/);});
 
 test('invalid_scope points to permissions rather than App Secret',()=>{const data=body(21001);data.detail.diagnostic.error='invalid_scope';const message=noticeErrorMessage(data);assert.match(message,/scope/);assert.doesNotMatch(message,/Secret/);});
+test('missing send scope is reported before a send attempt',()=>{const message=noticeErrorMessage({detail:{code:'TEST_SEND_SCOPE_MISSING'}});assert.match(message,/发送消息权限/);});

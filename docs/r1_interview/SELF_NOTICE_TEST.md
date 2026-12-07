@@ -49,8 +49,9 @@
 ## 2026年12月7日 第二轮：OAuth 迁移与复测准备
 
 - 首轮认证失败核查：旧版认证接口返回 HTTP200，但没有 tenant_access_token，业务代码 21001；未将其归因为 TLS 或断网。
-- 已按飞书当前官方 OAuth 客户端凭据契约迁移：请求 `https://accounts.feishu.cn/oauth/v3/token`，表单参数 `grant_type=client_credentials`、`client_id`、`client_secret`、`scope=im:message:send_as_bot`，期望响应 `access_token`、`expires_in`、`token_type=Bearer`。
+- 已按飞书当前官方 OAuth 客户端凭据契约迁移：请求 `https://accounts.feishu.cn/oauth/v3/token`，表单参数 `grant_type=client_credentials`、`client_id`、`client_secret`。显式携带 `scope=im:message:send_as_bot` 时真人认证返回 HTTP400、业务代码 21001、`invalid_scope`；按官方文档 scope 为可选参数，改为省略 scope，由令牌默认携带应用已开通的应用身份权限。
+- 令牌响应中的 `scope` 为本次最终生效的权限列表，程序解析后在建场前预检 `im:message:send_as_bot`；缺失时返回 `TEST_SEND_SCOPE_MISSING`，不建场、不消耗发送尝试。页面恢复显示「检查飞书认证」按钮，可先认证并查看发送权限是否存在。
 - 生产 Channel 的面试发送使用独立令牌缓存，不与通用 Channel 令牌混用；本人通知测试适配器和发送前置检查复用同一交换。
 - 认证失败只保留脱敏诊断（阶段、HTTP 状态、业务代码、是否存在令牌、字段类型）；前端按已知错误码给出不同提示，未知代码不再归因于 App Secret。
-- 新增 6 项 OAuth 契约测试：官方端点与表单体、长令牌不截断、旧响应不误判为成功、安全诊断、模糊成功拒绝、Channel 独立缓存。两套 Python 各 262 项、前端 7 项通过。
-- 复测使用全新独立库 `interview-retry-01.db`，保留首轮 `interview.db` 的 FAILED 记录；18681 服务已启动，等待用户在本机页输入 App Secret。认证通过前不建场、不消耗发送尝试。仍未获得任何真人收件证据。
+- 新增 7 项 OAuth 契约测试：官方端点与省略 scope 的表单体、可选 scope 与生效权限解析、长令牌不截断、旧响应不误判为成功、安全诊断、模糊成功拒绝、Channel 独立缓存。两套 Python 各 264 项、前端 8 项通过。
+- 复测使用全新独立库 `interview-retry-01.db`，保留首轮 `interview.db` 的 FAILED 记录；18681 服务已重启并加载新代码，等待用户重新输入 App Secret 并先点击「检查飞书认证」。仍未获得任何真人收件证据。

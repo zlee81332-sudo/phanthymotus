@@ -10,11 +10,11 @@ from interview_feishu_oauth import request_tenant_token,TokenFailure
 
 @unittest.skipUnless(HTTP_AVAILABLE,'aiohttp required')
 class OAuthContract(unittest.IsolatedAsyncioTestCase):
-    async def response(self,body,status=200):
+    async def response(self,body,status=200,scope=None):
         import aiohttp
         self.calls=[]
         with patch.object(aiohttp,'ClientSession',side_effect=lambda **kw:Session(self.calls,Response(body,status),**kw)):
-            return await request_tenant_token('cli_synthetic','synthetic-secret-123')
+            return await request_tenant_token('cli_synthetic','synthetic-secret-123',scope)
 
     async def test_official_endpoint_form_body_and_new_response_fields(self):
         grant=await self.response({'code':0,'access_token':'synthetic-token','expires_in':7200,'token_type':'Bearer'})
@@ -22,10 +22,19 @@ class OAuthContract(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(grant.expires_in,7200)
         post=next(c for c in self.calls if c[0]=='post')
         self.assertEqual(post[1],'https://accounts.feishu.cn/oauth/v3/token')
-        self.assertEqual(post[2]['data'],{'grant_type':'client_credentials','client_id':'cli_synthetic','client_secret':'synthetic-secret-123','scope':'im:message:send_as_bot'})
-        self.assertNotIn('json',post[2]);self.assertNotIn('Authorization',post[2].get('headers',{}))
+        self.assertEqual(post[2]['data'],{'grant_type':'client_credentials','client_id':'cli_synthetic','client_secret':'synthetic-secret-123'})
+        self.assertNotIn('scope',post[2]['data']);self.assertNotIn('json',post[2]);self.assertNotIn('Authorization',post[2].get('headers',{}))
         self.assertFalse(post[2]['allow_redirects'])
         self.assertNotIn('synthetic-token',repr(grant))
+
+    async def test_scope_param_remains_optional_and_effective_scopes_parsed(self):
+        grant=await self.response({'code':0,'access_token':'synthetic-token','expires_in':7200,'token_type':'Bearer',
+                                   'scope':'im:message:send_as_bot im:message.p2p_msg:readonly'},scope='im:message:send_as_bot')
+        post=next(c for c in self.calls if c[0]=='post')
+        self.assertEqual(post[2]['data']['scope'],'im:message:send_as_bot')
+        self.assertEqual(grant.scopes,('im:message:send_as_bot','im:message.p2p_msg:readonly'))
+        plain=await self.response({'code':0,'access_token':'synthetic-token','expires_in':7200,'token_type':'Bearer'})
+        self.assertEqual(plain.scopes,())
 
     async def test_long_token_not_truncated(self):
         token='eyJ'+('a'*6000)

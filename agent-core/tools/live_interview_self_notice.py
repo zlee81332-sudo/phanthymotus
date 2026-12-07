@@ -57,7 +57,9 @@ def make_app(test,*,port=18681):
         client=LiveCredentialAdapter(test.recipient.app_id,body.secret.get_secret_value())
         try:
             await client._tenant_token()
-            return {'ok':True}
+            granted=list(client.last_scopes)
+            return {'ok':True,'scopes':granted,
+                    'send_scope_granted':('im:message:send_as_bot' in granted) if granted else None}
         except Exception as error:
             return {'ok':False,'diagnostic':client.last_error or {'phase':'token','error_type':type(error).__name__}}
         finally:client.close()

@@ -44,24 +44,24 @@ class LiveCredentialAdapter:
     _domain='https://open.feishu.cn'
     def __init__(self,app_id,secret):
         self.config={'app_id':app_id};self._secret=secret;self._token='';self._token_expire=0
-        self._token_lock=asyncio.Lock();self.is_running=True;self.last_error=None
+        self._token_lock=asyncio.Lock();self.is_running=True;self.last_error=None;self.last_scopes=()
     async def _tenant_token(self,*,allow_redirects=False):
         from interview_feishu_oauth import request_tenant_token,TokenFailure
         async with self._token_lock:
             if self._token and time.monotonic()<self._token_expire:return self._token
             try:grant=await request_tenant_token(self.config['app_id'],self._secret)
             except TokenFailure as error:
-                self.last_error=error.diagnostic
+                self.last_error=error.diagnostic;self.last_scopes=()
                 raise
             self._token=grant.access_token
             self._token_expire=time.monotonic()+max(0,grant.expires_in-60)
-            self.last_error=None
+            self.last_error=None;self.last_scopes=grant.scopes
             return self._token
     async def send_interview_notice(self,open_id,text,notification_id,*,expected_app_id=None):
         text='【测试通知】\n这是面试助理求助通知测试，无需到场处理。\n'+text
         return await send_private_notice(self,open_id,text,notification_id,expected_app_id=expected_app_id)
     def close(self):
-        self._secret='';self._token='';self.is_running=False
+        self._secret='';self._token='';self.last_scopes=();self.is_running=False
 
 
 class SelfNoticeTest:
@@ -120,6 +120,11 @@ class SelfNoticeTest:
                     self.error='TEST_AUTHENTICATION_FAILED'
                     self.client.close()
                     raise SessionError('TEST_AUTHENTICATION_FAILED') from None
+                granted=tuple(getattr(self.client,'last_scopes',()) or ())
+                if granted and 'im:message:send_as_bot' not in granted:
+                    self.error='TEST_SEND_SCOPE_MISSING'
+                    self.client.close()
+                    raise SessionError('TEST_SEND_SCOPE_MISSING')
             if self._closed:
                 self.client.close()
                 raise RuntimeError('test closed')
@@ -159,7 +164,8 @@ class SelfNoticeTest:
                 scene=self.sessions._get(db,self.context.session_id)['state']
         return {'app_id':self.recipient.app_id,'recipient_suffix':self.recipient.open_id[-6:],
                 'notification':notification,'provider_receipt_saved':receipt,'scene_state':scene,'error':self.error,
-                'diagnostic':getattr(self.client,'last_error',None) if self.client is not None else None}
+                'diagnostic':getattr(self.client,'last_error',None) if self.client is not None else None,
+                'granted_scopes':list(getattr(self.client,'last_scopes',()) or ()) if self.client is not None else []}
 
     async def stop(self):
         self._closed=True

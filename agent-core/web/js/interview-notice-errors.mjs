@@ -1,4 +1,5 @@
 export function noticeErrorMessage(data) {
+    if(data?.detail?.code==='TEST_SEND_SCOPE_MISSING')return '认证成功，但应用未获得发送消息权限（im:message:send_as_bot），请在飞书后台开通并发布应用版本后重试。';
     if(data?.detail?.code!=='TEST_AUTHENTICATION_FAILED')return '请求未完成，请先查看已保存的发送状态。';
     if(data.detail.diagnostic?.error==='invalid_scope')return '应用身份权限范围不匹配，需要检查 scope 参数与已开通权限。';
     const code=data.detail.diagnostic?.code;

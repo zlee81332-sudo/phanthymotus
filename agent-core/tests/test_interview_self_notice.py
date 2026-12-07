@@ -101,6 +101,19 @@ class NoticeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.test.status()['notification']['state'],'SENT')
         self.assertEqual(len(self.sent),1)
 
+    async def test_missing_send_scope_blocks_scene_before_any_send(self):
+        original=self.test.client_factory
+        def factory(*args):
+            client=original(*args)
+            async def token(**kwargs):return 'synthetic-token'
+            client._tenant_token=token;client.last_scopes=('im:message.p2p_msg:readonly',);return client
+        self.test.client_factory=factory
+        with self.assertRaisesRegex(ValueError,'TEST_SEND_SCOPE_MISSING'):await self.test.begin('synthetic-secret-123')
+        self.assertIsNone(self.test.status()['notification'])
+        self.assertFalse(self.clients[0].is_running)
+        with self.store._transaction() as db:self.assertEqual(db.execute('SELECT count(*) FROM interview_sessions').fetchone()[0],0)
+        self.assertEqual(self.sent,[])
+
     async def test_cancel_authentication_clears_secret_without_creating_scene(self):
         entered=asyncio.Event();original=self.test.client_factory
         def factory(*args):
