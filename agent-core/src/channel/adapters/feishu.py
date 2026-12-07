@@ -112,6 +112,7 @@ class FeishuAdapter(ChannelAdapter):
     def __init__(self, channel_id: str, platform: str, config: dict,
                  on_message: OnMessageCallback):
         super().__init__(channel_id, platform, config, on_message)
+        self._interview_ingress = None  # Internal SDK-only management hook, never from payload/config.
         self._client = None                       # lark ws client
         self._thread: threading.Thread | None = None
         self._sdk_loop: asyncio.AbstractEventLoop | None = None
@@ -568,6 +569,12 @@ class FeishuAdapter(ChannelAdapter):
                 })
 
             raw = {
+                'app_id': getattr(getattr(data, 'header', None), 'app_id', '') or '',
+                'tenant_id': getattr(getattr(data, 'header', None), 'tenant_key', '') or '',
+                'event_type': getattr(getattr(data, 'header', None), 'event_type', '') or '',
+                'sender_tenant': getattr(sender, 'tenant_key', '') or '',
+                'sender_open_id': getattr(sender_id_obj, 'open_id', '') or '',
+                'create_time': getattr(message, 'create_time', '') or '',
                 'message_id': getattr(message, 'message_id', '') or '',
                 'message_type': getattr(message, 'message_type', '') or '',
                 'content': getattr(message, 'content', '') or '',
@@ -612,6 +619,8 @@ class FeishuAdapter(ChannelAdapter):
     async def _process_event(self, raw: dict) -> None:
         """在主 loop 上解析消息、下载附件、回调 manager。"""
         try:
+            if self._interview_ingress is not None and await self._interview_ingress(self, raw):
+                return
             sender_type = raw.get('sender_type', '')
             if sender_type not in ('user', 'bot', 'app'):
                 return

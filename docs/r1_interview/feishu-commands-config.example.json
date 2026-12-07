@@ -1,0 +1,10 @@
+{
+  "enabled": false,
+  "routes": [
+    {
+      "tenant_id": "replace-with-app-owner-tenant-id",
+      "app_id": "replace-with-existing-feishu-app-id",
+      "channel_id": "replace-with-existing-feishu-channel-id"
+    }
+  ]
+}

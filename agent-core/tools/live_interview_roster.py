@@ -25,14 +25,14 @@ def stamp():
     return time.strftime('%H:%M:%S')
 
 
-def open_roster(path):
+def open_roster(path, *, code_ttl_s=900):
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     if not path.exists():
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         os.close(fd)
     if path.stat().st_mode & 0o077:
         raise SystemExit('roster database must not be readable by others (chmod 600)')
-    return ExaminerRoster(path)
+    return ExaminerRoster(path, code_ttl_s=code_ttl_s)
 
 
 def show_roster(roster, app_id):
@@ -115,10 +115,18 @@ def main():
     parser.add_argument('--app-id', required=True)
     parser.add_argument('--roster-db', required=True, type=Path)
     parser.add_argument('--code-ttl', type=int, default=900)
-    parser.add_argument('--list', action='store_true')
-    parser.add_argument('--revoke-suffix')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--list', action='store_true')
+    action.add_argument('--revoke-suffix')
+    action.add_argument('--issue-only', action='store_true',
+                        help='Issue a code for the running production Channel without another SDK connection')
     args = parser.parse_args()
-    roster = open_roster(args.roster_db)
+    roster = open_roster(args.roster_db, code_ttl_s=args.code_ttl)
+    if args.issue_only:
+        code = roster.issue_code(args.app_id)
+        print(f"面试 绑定 {code}", flush=True)
+        print(f"Valid for {args.code_ttl}s; redeem in the configured Feishu private chat.", flush=True)
+        return
     if args.list:
         show_roster(roster, args.app_id)
         return

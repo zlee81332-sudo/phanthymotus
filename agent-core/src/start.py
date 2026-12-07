@@ -555,6 +555,11 @@ async def lifespan(app):
     _interview_notices = _feishu_notices_from_config(
         config.main.get('interview_feishu'), app_api.state.interview_management, _interview_runtime,
         channel_configs=config.main.get('channel_configs', []), resolve=channel_manager.get_adapter)
+    from interview_feishu_commands import from_config as _feishu_commands_from_config
+    _interview_commands = _feishu_commands_from_config(
+        config.main.get('interview_feishu_commands'), app_api.state.interview_management,
+        channel_configs=config.main.get('channel_configs', []))
+    channel_manager.interview_feishu_commands = _interview_commands
     topics = list(config.main.get('event', {}).get('subscribe_topics', []))
     if _interview_runtime is not None:
         topics = list(dict.fromkeys(topics + list(_interview_runtime.topics)))
@@ -616,6 +621,8 @@ async def lifespan(app):
             ]
             yield
         finally:
+            if _interview_commands is not None:
+                await _interview_commands.stop()
             if _interview_runtime is not None:
                 await _interview_runtime.stop()
             if _interview_notices is not None:
@@ -625,6 +632,7 @@ async def lifespan(app):
             for t in tasks:
                 t.cancel()
             await channel_manager.stop()
+            channel_manager.interview_feishu_commands = None
             from peer.registry import registry as peer_registry
             await peer_registry.stop()
             from peer import dds_state
