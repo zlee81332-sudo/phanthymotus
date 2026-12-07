@@ -58,9 +58,9 @@ python3 -m venv .venv-interview-tests
 .venv-interview-tests/bin/python agent-core/tools/demo_interview_management.py
 ```
 
-本机实际测试环境为 `/home/lz/r1_interview/.venvs/interview-tests`。共179项测试通过，其中新增23项管理逻辑测试和18项实际 FastAPI 请求测试。后者运行了挂载 API 和现有 auth_middleware，验证共享令牌隔离、匿名拒绝、请求身份注入、跨场次访问、去重、正文约束和路径边界；没有启动完整 Core、ROS 或真实机器人。
+本机实际测试环境为 `/home/lz/r1_interview/.venvs/interview-tests`。共198项测试通过，其中新增23项管理逻辑测试和18项实际 FastAPI 请求测试。后者运行了挂载 API 和现有 auth_middleware，验证共享令牌隔离、匿名拒绝、请求身份注入、跨场次访问、去重、正文约束和路径边界；没有启动完整 Core、ROS 或真实机器人。
 
-另建 Python3.10 隔离环境 `/home/lz/r1_interview/.venvs/interview-tests-py310`，使用项目声明的最低 FastAPI 0.135.3、Pydantic 2.14.4、Starlette 1.7.0、httpx 0.28.1，179项也全部通过，包括18项 HTTP。Python3.14环境使用 FastAPI 0.165.1、Starlette 1.10.0、httpx 0.29.0。测试依赖文件按 Python 版本选择已验证组合；语法检查也通过。完整 Core 启动及真机验证仍未进行。
+另建 Python3.10 隔离环境 `/home/lz/r1_interview/.venvs/interview-tests-py310`，使用项目声明的最低 FastAPI 0.135.3、Pydantic 2.14.4、Starlette 1.7.0、httpx 0.28.1，198项也全部通过，包括18项 HTTP。Python3.14环境使用 FastAPI 0.165.1、Starlette 1.10.0、httpx 0.29.0。测试依赖文件按 Python 版本选择已验证组合；语法检查也通过。完整 Core 启动及真机验证仍未进行。
 
 演示使用进程内真实 HTTP 请求、合成操作人员、临时随机令牌、假时钟和临时数据库，展示创建、绑定、设时、开始、重试和提前结束。令牌不会输出，也不向任何真人发送消息。
 
@@ -85,3 +85,5 @@ Core 静态入口为 `/interview-management.html`。管理员登录后创建场�
 浏览器检查需要 Playwright 与 Chromium：先启动上面的临时服务，再运行 `node agent-core/tools/check_interview_management_web.cjs`。如果 Playwright 安装在共享运行时，可设置 NODE_PATH。检查覆盖建场→绑定→设时→开始→响应丢失与同键重试→提前结束→新场→作废，以及 390px 手机无横向溢出、登录刷新/退出清理和脚本错误。另有 3 项客户端单元测试：`node --test agent-core/web/js/interview-management-client.test.mjs`。这些验证不替代真实 Core 和机器人联调。
 
 本次浏览器合成数据截图：[桌面](screenshots/management-desktop.png)、[手机](screenshots/management-mobile.png)。
+
+自动到期与重启恢复已接入 Core 生命周期，启用任一面试服务后跟随启动；默认每秒扫描，到期不依赖页面或模型请求。启动先补齐停机期间的到期状态，未到期场次沿用原截止时间。详见 [生命周期说明](LIFECYCLE.md)。本地独立网页演示服务仍仅演示管理 API，未装载 Core 后台扫描。

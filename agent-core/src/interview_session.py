@@ -58,6 +58,8 @@ class SessionStore:
                 CREATE UNIQUE INDEX IF NOT EXISTS interview_active_device
                     ON interview_sessions(device_id)
                     WHERE state IN ('PENDING_BIND','READY','RUNNING');
+                CREATE INDEX IF NOT EXISTS interview_running_deadline
+                    ON interview_sessions(deadline_at) WHERE state='RUNNING';
                 CREATE TABLE IF NOT EXISTS interview_events (
                     session_id TEXT NOT NULL,
                     event_type TEXT NOT NULL,
@@ -260,3 +262,20 @@ class SessionStore:
                 if updated['state'] == 'RUNNING':
                     remaining.append(updated)
             return remaining
+
+    def sweep_due(self, *, batch_size: int = 256) -> dict:
+        """Internal lifecycle scan, bounded transaction; no operator/candidate tool.
+
+        Deadline, terminal transition, event and pending-message cancellation
+        commit together. Never modifies future deadlines or starts READY scenes.
+        """
+        if type(batch_size) is not int or not 1 <= batch_size <= 4096:
+            raise ValueError('invalid lifecycle batch size')
+        with self._transaction() as db:
+            now = self.clock()
+            rows = db.execute("""SELECT * FROM interview_sessions
+                WHERE state='RUNNING' AND deadline_at<=?
+                ORDER BY deadline_at,session_id LIMIT ?""", (now, batch_size + 1)).fetchall()
+            for row in rows[:batch_size]:
+                self._expire(db, dict(row), now)
+            return {'expired': min(len(rows), batch_size), 'has_more': len(rows) > batch_size}

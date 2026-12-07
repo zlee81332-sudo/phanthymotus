@@ -548,6 +548,9 @@ async def lifespan(app):
         llm_call=_interview_client.call, sink=_interview_reply, is_active=collector.project_running)
     from interview_management import check_runtime_database as _check_interview_database
     _check_interview_database(app_api.state.interview_management, _interview_runtime)
+    from interview_lifecycle import from_services as _lifecycle_from_services
+    _interview_lifecycle = _lifecycle_from_services(
+        app_api.state.interview_management, _interview_runtime, config.main.get('interview_lifecycle'))
     topics = list(config.main.get('event', {}).get('subscribe_topics', []))
     if _interview_runtime is not None:
         topics = list(dict.fromkeys(topics + list(_interview_runtime.topics)))
@@ -594,18 +597,23 @@ async def lifespan(app):
                 core['project_running'] = False
                 config.main['core'] = core
 
-        if _interview_runtime is not None:
-            _interview_runtime.start()
-        tasks = [
-            asyncio.create_task(event.llm.run_forever()),
-            asyncio.create_task(scheduler.run()),
-            asyncio.create_task(daily_summary.run()),
-        ]
+        tasks = []
         try:
+            if _interview_lifecycle is not None:
+                await _interview_lifecycle.start()
+            if _interview_runtime is not None:
+                _interview_runtime.start()
+            tasks = [
+                asyncio.create_task(event.llm.run_forever()),
+                asyncio.create_task(scheduler.run()),
+                asyncio.create_task(daily_summary.run()),
+            ]
             yield
         finally:
             if _interview_runtime is not None:
                 await _interview_runtime.stop()
+            if _interview_lifecycle is not None:
+                await _interview_lifecycle.stop()
             for t in tasks:
                 t.cancel()
             await channel_manager.stop()
