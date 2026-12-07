@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "r1-interview-assistant-service"
+version = "0.1.0"
+description = "Independent scoped interview state service for Motus Skills"
+requires-python = ">=3.10"
+dependencies = ["aiohttp>=3.13.5,<4"]
+
+[project.scripts]
+r1-interview-service = "r1_interview.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
