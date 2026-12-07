@@ -1,7 +1,7 @@
 import {OperatorClient, operation} from './interview-management-client.mjs';
 const $ = id => document.getElementById(id);
 const states = {PENDING_BIND:'待确认考官', READY:'待开始', RUNNING:'进行中', EXPIRED:'已到期', ENDED:'已结束'};
-const errors = {UNAUTHORIZED:'令牌无效或已撤销，请重新登录。', FORBIDDEN:'该账号无权执行此操作，请刷新场次。', CONFLICT:'场次状态已变化，请刷新后查看。', DEVICE_BUSY:'该机器人已有未结束的场次。', NO_SESSION:'场次不存在或不可见。', INVALID_DURATION:'时长不符合服务端限制。', REQUEST_ID_CONFLICT:'操作编号冲突，请重新登录后核查场次。', HTTP_404:'管理接口未启用，或场次不存在。'};
+const errors = {EXAMINER_NOT_BOUND:'请先联系管理员完成飞书考官绑定或恢复名册授权。',UNAUTHORIZED:'令牌无效或已撤销，请重新登录。', FORBIDDEN:'该账号无权执行此操作，请刷新场次。', CONFLICT:'场次状态已变化，请刷新后查看。', DEVICE_BUSY:'该机器人已有未结束的场次。', NO_SESSION:'场次不存在或不可见。', INVALID_DURATION:'时长不符合服务端限制。', REQUEST_ID_CONFLICT:'操作编号冲突，请重新登录后核查场次。', HTTP_404:'管理接口未启用，或场次不存在。'};
 const stateLabel = scene => scene.state==='PENDING_BIND' && scene.examiner_bound ? '待设时' : states[scene.state] || scene.state;
 let client, me, sessions = [], examiners = [], pending, busy = false;
 function message(text) { $('message').textContent = text; }
@@ -22,10 +22,12 @@ function render() {
     options('examiner',examiners.filter(e=>e.devices.includes(scene.device_id)).map(e=>[e.principal_id,e.principal_id]));
     $('configure-form').hidden=me.role!=='examiner' || !scene.examiner_bound || !['PENDING_BIND','READY'].includes(scene.state);
     $('start').hidden=me.role!=='examiner' || scene.state!=='READY' || !scene.duration_s;
+    $('end').textContent=['PENDING_BIND','READY'].includes(scene.state) ? '取消场次' : '提前结束';
     $('end').hidden=me.role!=='examiner' || terminal;
     $('void').hidden=me.role!=='admin' || terminal;
 }
 async function refresh() {
+    me=await client.request('/me'); $('admin-create').hidden=!me.can_create;
     const data=await client.request('/sessions'); const selected=$('sessions').value; sessions=data.sessions;
     options('sessions',sessions.map(s=>[s.session_id,`${s.device_id} · ${stateLabel(s)} · ${s.session_id.slice(0,8)}`]));
     if(sessions.some(s=>s.session_id===selected)) $('sessions').value=selected;
@@ -51,7 +53,7 @@ $('login-form').addEventListener('submit',event=>{event.preventDefault();run(asy
     try { me=await client.request('/me'); examiners=me.role==='admin' ? (await client.request('/examiners')).examiners : []; await refresh(); }
     catch(e) {reset();throw e;}
     $('identity').textContent=`${me.principal_id} · ${me.role==='admin'?'管理员':'考官'}`;
-    options('device',me.devices.map(d=>[d,d])); $('admin-create').hidden=me.role!=='admin'; $('login').hidden=true; $('workspace').hidden=false;message('登录成功。');
+    options('device',me.devices.map(d=>[d,d])); $('admin-create').hidden=!me.can_create; $('login').hidden=true; $('workspace').hidden=false;message('登录成功。');
 });});
 $('logout').onclick=()=>{reset();lock(false);message('已退出，令牌已从页面内存移除。');};
 $('refresh').onclick=()=>run(refresh); $('sessions').onchange=render;

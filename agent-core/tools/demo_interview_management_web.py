@@ -17,18 +17,22 @@ import uvicorn
 from api.interview_management import router
 from interview_management import ManagementService, OperatorRegistry
 from interview_session import SessionStore
+from interview_examiner_roster import ExaminerRoster
 
 DEMO_TOKENS = {role: 'demo-only-' + role + '-not-a-real-credential-' + 'x' * 32
                for role in ('admin', 'examiner')}
 
 
 def make_app(db_path):
-    principals = [dict(principal_id=role, role=role, tenant_id='demo-tenant', app_id='demo-app',
-                       examiner_ref='demo-examiner' if role == 'examiner' else '',
+    principals = [dict(principal_id=role, role=role, tenant_id='demo-tenant', app_id='cli_demo',
+                       examiner_ref='ou_demo_examiner' if role == 'examiner' else '',
                        devices=['assistant-r1-b'], token_sha256=hashlib.sha256(token.encode()).hexdigest())
                   for role, token in DEMO_TOKENS.items()]
     api = FastAPI()
-    api.state.interview_management = ManagementService(SessionStore(db_path), OperatorRegistry(principals))
+    api.state.interview_management = ManagementService(
+        SessionStore(db_path), OperatorRegistry(principals), examiner_self_service=True)
+    roster = ExaminerRoster(db_path)
+    roster.redeem(roster.issue_code('cli_demo'), 'cli_demo', 'ou_demo_examiner', 'demo-tenant', False)
     api.include_router(router)
     app = FastAPI()
     app.mount('/api', api)

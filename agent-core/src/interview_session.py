@@ -232,7 +232,7 @@ class SessionStore:
         return row
 
     def _void(self, db, session_id, now):
-        """Trusted administrator only; caller enforces role and scope."""
+        """Trusted operator cancellation; caller enforces role and ownership scope."""
         row = self._expire(db, self._get(db, session_id), now)
         if row['state'] in ('EXPIRED', 'ENDED'):
             return row

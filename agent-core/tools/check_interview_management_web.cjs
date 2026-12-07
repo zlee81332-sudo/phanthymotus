@@ -61,11 +61,18 @@ const path = require('node:path');
         admin.on('dialog',dialog=>dialog.accept());
         await admin.locator('#void').click();
         await admin.locator('#state').filter({hasText:'已结束'}).waitFor();
+        // The examiner can now create a new scene without the administrator.
+        await examiner.locator('#create-form button').click();
+        await examiner.locator('#state').filter({hasText:'待设时'}).waitFor();
+        assert.equal(await examiner.locator('#bind-form').isHidden(),true);
+        assert.equal(await examiner.locator('#bound').textContent(),'已确认');
+        await examiner.locator('#end').filter({hasText:'取消场次'}).click();
+        await examiner.locator('#state').filter({hasText:'已结束'}).waitFor();
         await examiner.reload();await examiner.locator('#login').waitFor({state:'visible'});
         assert.equal(await examiner.locator('#workspace').isHidden(),true);
         await admin.locator('#logout').click();
         assert.equal(await admin.locator('#scene-id').textContent(),'');
         assert.deepEqual(errors,[]);
-        console.log('PASS: admin create/bind → examiner configure/start → lost response/idempotent retry → end → new scene/void; mobile layout, no credential storage, reload/logout reset, no browser script errors.');
+        console.log('PASS: admin create/bind → examiner configure/start → lost response/idempotent retry → end → new scene/void → examiner self-create/automatic binding/cancel; mobile layout, no credential storage, reload/logout reset, no browser script errors.');
     } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

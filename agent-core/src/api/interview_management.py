@@ -17,7 +17,7 @@ router = APIRouter(prefix='/interview-management', tags=['interview-management']
 
 def _error(error):
     code = str(error)
-    status = {'UNAUTHORIZED': 401, 'FORBIDDEN': 403, 'NO_SESSION': 404,
+    status = {'UNAUTHORIZED': 401, 'FORBIDDEN': 403, 'EXAMINER_NOT_BOUND': 403, 'NO_SESSION': 404,
               'INVALID_ARGUMENTS': 422, 'INVALID_DURATION': 422, 'INVALID_REQUEST_ID': 422}.get(code, 409)
     return HTTPException(status, detail={'ok': False, 'code': code})
 
@@ -65,8 +65,8 @@ def _command(op, action, body, request_id, session_id=None):
 
 @router.get('/me')
 def me(op: Operator):
-    _, principal = op
-    return {'principal_id': principal.principal_id, 'role': principal.role, 'devices': sorted(principal.devices)}
+    service, principal = op
+    return service.profile(principal)
 
 
 @router.get('/examiners')

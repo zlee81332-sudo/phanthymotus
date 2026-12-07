@@ -1,5 +1,6 @@
 {
   "enabled": false,
+  "examiner_self_service": false,
   "db_path": "./resource/interview.db",
   "principals": [
     {

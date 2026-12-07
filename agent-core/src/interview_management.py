@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 
 from interview_session import Examiner, SessionError, SessionStore
+from interview_examiner_roster import ExaminerRoster
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,12 @@ class ManagementService:
         'END': ('examiner', set()), 'VOID': ('admin', set()),
     }
 
-    def __init__(self, sessions, registry):
+    def __init__(self, sessions, registry, *, examiner_self_service=False):
+        if type(examiner_self_service) is not bool:
+            raise ValueError("invalid examiner self-service flag")
+        self.examiner_self_service = examiner_self_service
+        if examiner_self_service:
+            ExaminerRoster(sessions.path)
         self.sessions = sessions
         self.registry = registry
         with sessions._transaction() as db:
@@ -90,6 +96,27 @@ class ManagementService:
                 applied_version INTEGER, outcome TEXT NOT NULL, created_at REAL NOT NULL,
                 PRIMARY KEY(principal_id,request_id)
             )''')
+
+    def _require_enrolled(self, db, principal):
+        # Use the session transaction and database: revoke and CREATE/START serialize.
+        # sender_tenant belongs to the person; principal.tenant_id owns the app.
+        if db.execute('SELECT 1 FROM interview_examiners WHERE app_id=? AND open_id=? '
+                      'AND revoked_at IS NULL', (principal.app_id, principal.examiner_ref)).fetchone() is None:
+            raise SessionError('EXAMINER_NOT_BOUND')
+
+    def profile(self, principal):
+        self.registry.assert_current(principal)
+        enrolled = False
+        if self.examiner_self_service and principal.role == 'examiner':
+            with self.sessions._transaction() as db:
+                try:
+                    self._require_enrolled(db, principal)
+                    enrolled = True
+                except SessionError:
+                    pass
+        return {'principal_id': principal.principal_id, 'role': principal.role,
+                'devices': sorted(principal.devices),
+                'can_create': principal.role == 'admin' or enrolled}
 
     def _scope(self, db, principal, session_id):
         self.registry.assert_current(principal)
@@ -146,7 +173,8 @@ class ManagementService:
         if not isinstance(action, str) or action not in self.ACTIONS:
             raise SessionError('INVALID_ACTION')
         role, fields = self.ACTIONS[action]
-        if principal.role != role:
+        if principal.role != role and not (action == 'CREATE' and principal.role == 'examiner'
+                                                and self.examiner_self_service):
             raise SessionError('FORBIDDEN')
         if not isinstance(arguments, dict) or set(arguments) != fields:
             raise SessionError('INVALID_ARGUMENTS')
@@ -169,11 +197,15 @@ class ManagementService:
         response = None
         with self.sessions._transaction() as db:
             now = self.sessions.clock()
+            if self.examiner_self_service and principal.role == 'examiner' and action != 'END':
+                self._require_enrolled(db, principal)
             row = None if action == 'CREATE' else self._scope(db, principal, session_id)
             if action == 'BIND' and (target is None or target.role != 'examiner'
                                      or target.tenant_id != principal.tenant_id or target.app_id != principal.app_id
                                      or row['device_id'] not in target.devices):
                 raise SessionError('FORBIDDEN')
+            if action == 'BIND' and self.examiner_self_service:
+                self._require_enrolled(db, target)
             if row is not None:
                 row = self.sessions._expire(db, row, now)
             previous = db.execute('''SELECT * FROM interview_management_requests
@@ -188,10 +220,14 @@ class ManagementService:
                     response = {'ok': True, 'replayed': True, 'applied_version': previous['applied_version'],
                                 'session': self._public(row, now)}
             else:
+                db.execute('SAVEPOINT management_action')
                 actor = Examiner(principal.tenant_id, principal.examiner_ref, principal.app_id)
                 try:
                     if action == 'CREATE':
                         row = self.sessions._create_pending(db, arguments['device_id'], principal.tenant_id, now, principal.app_id)
+                        if principal.role == 'examiner':
+                            row = self.sessions._bind(db, row['session_id'], actor)
+                            self.sessions._event(db, row, 'BOUND', now)
                     elif action == 'BIND':
                         row = self.sessions._bind(db, session_id, Examiner(target.tenant_id, target.examiner_ref, target.app_id))
                         self.sessions._event(db, row, 'BOUND', now)
@@ -202,13 +238,20 @@ class ManagementService:
                             raise SessionError('CONFLICT')
                         row = self.sessions._start(db, session_id, actor, now)
                     elif action == 'END':
-                        row = self.sessions._end(db, session_id, actor, now)
+                        if self.examiner_self_service and row['state'] in ('PENDING_BIND', 'READY'):
+                            row = self.sessions._void(db, session_id, now)
+                        else:
+                            row = self.sessions._end(db, session_id, actor, now)
                     else:
                         row = self.sessions._void(db, session_id, now)
                 except SessionError as exc:
+                    db.execute('ROLLBACK TO management_action')
                     error = str(exc)
-                    if row is not None:
+                    if action == 'CREATE':
+                        row = None
+                    elif row is not None:
                         row = self.sessions._get(db, row['session_id'])
+                db.execute('RELEASE management_action')
                 self._save_receipt(db, principal, request_id, fingerprint, action, row, error or 'OK', now)
                 if error is None:
                     response = {'ok': True, 'replayed': False, 'applied_version': row['version'],
@@ -229,7 +272,8 @@ def from_config(settings):
     if not isinstance(path, str) or not path:
         raise ValueError('missing interview management database')
     registry = OperatorRegistry(settings.get('principals'))
-    return ManagementService(SessionStore(Path(path)), registry)
+    return ManagementService(SessionStore(Path(path)), registry,
+                             examiner_self_service=settings.get('examiner_self_service', False))
 
 
 def check_runtime_database(service, runtime):
