@@ -1,0 +1,6 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>飞书考官绑定测试</title><link rel="stylesheet" href="/interview-management.css"></head>
+<body><main><header><span class="eyebrow">R1 · 本机测试</span><h1>绑定你的飞书账号</h1><p>仅创建独立测试场次，不启动机器人或面试计时。</p></header>
+<section><h2>1. 连接测试应用</h2><p>应用：<strong id="app-id"></strong></p><form id="connect"><label>App Secret<input id="secret" type="password" autocomplete="off" required minlength="16" maxlength="256"></label><button id="connect-button">启动连接</button></form><button id="disconnect" class="secondary">停止连接／重新填写密钥</button><p class="muted">密钥仅用于本机进程内存和飞书官方认证，不写入文件或聊天。</p><p id="connection" role="status"></p></section>
+<section><h2>2. 在飞书里发送绑定口令</h2><p>连接成功并完成飞书事件订阅、发布后，用你本人的飞书账号私聊「R1面试助理测试」，发送下面一整行：</p><p><code id="challenge"></code></p><button id="renew" class="secondary">重新生成口令</button><p id="challenge-status" class="muted"></p></section>
+<section><h2>3. 确认本场考官</h2><p id="identity">等待收到你的私聊口令。</p><button id="confirm" disabled>确认刚才发口令的账号为本场考官</button><p id="bound"></p></section>
+<p id="message" role="status" aria-live="polite"></p><footer>绑定消息必须来自已认证的飞书 SDK 连接，且匹配当前口令。此页不接受手填考官身份。</footer></main><script src="/interview-binding-test.js"></script></body></html>

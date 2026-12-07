@@ -1,0 +1,3 @@
+-r management-test-requirements.txt
+lark-oapi==1.9.0
+uvicorn==0.55.0; python_version >= "3.11"

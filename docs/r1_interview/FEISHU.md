@@ -82,3 +82,5 @@
 补充隔离集成检查（已纳入上述27项测试）：使用实际 FeishuAdapter 与 ChannelManager 的新方法、真实临时 SQLite 和模拟 HTTP，完成队列至消息回执，未启动 SDK 长连接或 ROS。既有飞书代理测试6项通过，1项 SDK 实物接口检查因独立环境未安装 lark_oapi 明确跳过；该检查不计为通过。
 
 实际类联查命令：`.venv-interview-tests/bin/python agent-core/tools/check_interview_feishu_channel.py`。该检查修正并覆盖了适配器运行状态属性的兼容问题，不仅使用模拟类。
+
+已新增独立的[本人绑定测试入口](LIVE_BINDING_TEST.md)，用于当前用户的测试应用；真实身份验收尚未完成。该入口没有替换生产Channel入站认证，也未增加飞书管理指令。
