@@ -454,6 +454,10 @@ class ChannelManager:
     def active_output_channels(self) -> set[str]:
         return self._active_output_channels
 
+    def get_adapter(self, channel_id: str):
+        """Internal integration lookup; callers must enforce their own scope."""
+        return self._adapters.get(channel_id)
+
     async def start(self):
         """启动所有 enabled 的 channel adapters，并拉起 watchdog。"""
         for ch_cfg in _get_channel_configs():

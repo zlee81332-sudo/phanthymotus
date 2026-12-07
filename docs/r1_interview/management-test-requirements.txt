@@ -5,3 +5,4 @@ httpx==0.28.1; python_version < '3.11'
 pydantic==2.14.4
 starlette==1.10.0; python_version >= '3.11'
 starlette==1.7.0; python_version < '3.11'
+aiohttp==3.13.5

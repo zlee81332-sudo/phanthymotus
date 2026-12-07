@@ -551,6 +551,10 @@ async def lifespan(app):
     from interview_lifecycle import from_services as _lifecycle_from_services
     _interview_lifecycle = _lifecycle_from_services(
         app_api.state.interview_management, _interview_runtime, config.main.get('interview_lifecycle'))
+    from interview_feishu import from_config as _feishu_notices_from_config
+    _interview_notices = _feishu_notices_from_config(
+        config.main.get('interview_feishu'), app_api.state.interview_management, _interview_runtime,
+        channel_configs=config.main.get('channel_configs', []), resolve=channel_manager.get_adapter)
     topics = list(config.main.get('event', {}).get('subscribe_topics', []))
     if _interview_runtime is not None:
         topics = list(dict.fromkeys(topics + list(_interview_runtime.topics)))
@@ -603,6 +607,8 @@ async def lifespan(app):
                 await _interview_lifecycle.start()
             if _interview_runtime is not None:
                 _interview_runtime.start()
+            if _interview_notices is not None:
+                _interview_notices.start()
             tasks = [
                 asyncio.create_task(event.llm.run_forever()),
                 asyncio.create_task(scheduler.run()),
@@ -612,6 +618,8 @@ async def lifespan(app):
         finally:
             if _interview_runtime is not None:
                 await _interview_runtime.stop()
+            if _interview_notices is not None:
+                await _interview_notices.stop()
             if _interview_lifecycle is not None:
                 await _interview_lifecycle.stop()
             for t in tasks:

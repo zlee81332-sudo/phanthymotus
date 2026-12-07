@@ -1,4 +1,4 @@
-"""Persistent internal HELP/REVIEW outbox. No live transport or Agent registration.
+"""Persistent internal HELP/REVIEW outbox. Optional transport, no Agent registration.
 
 Runtime context must come from a trusted adapter. Recipient and text are resolved
 by this service, never supplied by the candidate. Sending runs outside the DB
@@ -44,16 +44,30 @@ class Accepted:
 
 
 class NotAccepted(Exception):
-    """Only for an explicit provider response proving this request was not accepted."""
+    """Proven nonacceptance: provider rejection or local refusal before message POST."""
 
-    def __init__(self, *, retryable: bool = False):
+    def __init__(self, *, retryable: bool = False, retry_after_s=None):
         super().__init__('NOT_ACCEPTED')
         self.retryable = retryable
+        self.retry_after_s = retry_after_s
 
 
 class NotificationAdapter(Protocol):
     async def send(self, delivery: Delivery) -> Accepted:
         ...
+
+
+async def storage_call(function, *args, **kwargs):
+    """Do SQLite work off-loop; drain the submitted transaction on cancellation."""
+    task = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        try:
+            await task
+        except Exception:
+            pass
+        raise
 
 
 class NotificationService:
@@ -212,11 +226,12 @@ class NotificationService:
             requested_at = datetime.datetime.fromtimestamp(row['created_at'], datetime.timezone.utc).isoformat()
             label = {'HELP': '考生请求帮助', 'REVIEW': '考生申请验收'}[row['kind']]
             text = (f"{label}\n考场设备：{session['device_id']}\n"
-                    f"场次：{session['session_id'][:8]}\n请求时间：{requested_at}")
+                    f"场次：{session['session_id'][:8]}\n请求时间：{requested_at}\n"
+                    f"剩余时间：{max(0, math.ceil(session['deadline_at'] - now))} 秒")
             return Delivery(row['notification_id'], session['tenant_id'], session['examiner_app_id'],
                             session['examiner_ref'], text)
 
-    def _finish(self, claim, state, *, message_id=None, retryable=False):
+    def _finish(self, claim, state, *, message_id=None, retryable=False, retry_after_s=None):
         with self.sessions._transaction() as db:
             now = self.sessions.clock()
             row = db.execute('SELECT * FROM interview_notifications WHERE notification_id=?',
@@ -231,27 +246,35 @@ class NotificationService:
                     state = 'CANCELLED'
                 elif row['attempts'] < self.max_attempts:
                     state = 'QUEUED'
-                    next_attempt_at = now + self.retry_base_s * 2 ** (row['attempts'] - 1)
+                    delay = self.retry_base_s * 2 ** (row['attempts'] - 1)
+                    if type(retry_after_s) in (int, float) and math.isfinite(retry_after_s) and retry_after_s >= 0:
+                        delay = max(delay, retry_after_s)
+                    next_attempt_at = now + delay
             db.execute('''UPDATE interview_notifications SET state=?,updated_at=?,message_id=?,
                 next_attempt_at=?,lease_token=NULL,lease_until=NULL,dispatch_started_at=NULL
                 WHERE notification_id=?''',
                        (state, now, message_id, next_attempt_at, row['notification_id']))
 
     async def dispatch(self, claim: Claim, adapter: NotificationAdapter) -> None:
-        delivery = self._prepare(claim)
+        try:
+            delivery = await storage_call(self._prepare, claim)
+        except asyncio.CancelledError:
+            await storage_call(self._finish, claim, 'UNKNOWN')
+            raise
         if delivery is None:
             return
         try:
             accepted = await adapter.send(delivery)
         except NotAccepted as error:
-            self._finish(claim, 'FAILED', retryable=error.retryable)
+            await storage_call(self._finish, claim, 'FAILED', retryable=error.retryable,
+                               retry_after_s=error.retry_after_s)
         except asyncio.CancelledError:
-            self._finish(claim, 'UNKNOWN')
+            await storage_call(self._finish, claim, 'UNKNOWN')
             raise
         except Exception:
-            self._finish(claim, 'UNKNOWN')
+            await storage_call(self._finish, claim, 'UNKNOWN')
         else:
             if isinstance(accepted, Accepted) and isinstance(accepted.message_id, str) and accepted.message_id:
-                self._finish(claim, 'SENT', message_id=accepted.message_id)
+                await storage_call(self._finish, claim, 'SENT', message_id=accepted.message_id)
             else:
-                self._finish(claim, 'UNKNOWN')
+                await storage_call(self._finish, claim, 'UNKNOWN')

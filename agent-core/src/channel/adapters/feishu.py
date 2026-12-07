@@ -137,7 +137,7 @@ class FeishuAdapter(ChannelAdapter):
     def _domain(self) -> str:
         return (self.config.get('domain') or _DEFAULT_DOMAIN).rstrip('/')
 
-    async def _tenant_token(self, force: bool = False) -> str:
+    async def _tenant_token(self, force: bool = False, *, allow_redirects: bool = True) -> str:
         async with self._token_lock:
             if not force and self._token and time.time() < self._token_expire:
                 return self._token
@@ -148,7 +148,8 @@ class FeishuAdapter(ChannelAdapter):
             url = f'{self._domain}/open-apis/auth/v3/tenant_access_token/internal'
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as s:
-                async with s.post(url, json=payload) as resp:
+                async with s.post(url, json=payload,
+                                  **({} if allow_redirects else {'allow_redirects': False})) as resp:
                     data = await resp.json(content_type=None)
             code = data.get('code', -1)
             if code != 0:
@@ -450,6 +451,12 @@ class FeishuAdapter(ChannelAdapter):
                 failures.append(self._attachment_failure(att, e))
         if failures:
             raise PartialSendError(sent, failures)
+
+    async def send_interview_notice(self, open_id: str, text: str, notification_id: str,
+                                    *, expected_app_id: str | None = None) -> str:
+        """Internal fixed-recipient notice; returns an API acceptance message ID."""
+        from interview_feishu import send_private_notice
+        return await send_private_notice(self, open_id, text, notification_id, expected_app_id=expected_app_id)
 
     async def _send_raw(self, chat_id: str, msg_type: str, content: dict) -> None:
         await self._request(

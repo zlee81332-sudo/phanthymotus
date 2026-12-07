@@ -1,0 +1,12 @@
+{
+  "enabled": false,
+  "poll_interval_s": 1,
+  "send_timeout_s": 20,
+  "routes": [
+    {
+      "tenant_id": "replace-with-tenant-id",
+      "app_id": "replace-with-app-id",
+      "channel_id": "replace-with-existing-feishu-channel-id"
+    }
+  ]
+}
