@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import AsyncMock
 
 import aiohttp
 from aiohttp.test_utils import TestClient, TestServer
@@ -85,6 +86,25 @@ class MCP(unittest.IsolatedAsyncioTestCase):
         response = await self.client.post('/mcp', json={'jsonrpc': '2.0', 'method': 'notifications/initialized'})
         self.assertEqual(response.status, 202)
         self.assertEqual((await self.rpc('not-supported'))['error']['code'], -32601)
+
+    async def test_configured_input_is_discovered_and_stopped_with_app(self):
+        class Runtime:
+            start = AsyncMock()
+            stop = AsyncMock()
+            def info(self):
+                return {'asr_bridge_active': True, 'trusted_ingress_connected': False}
+        runtime = Runtime()
+        other = TestClient(TestServer(create_app(self.gateway, input_runtime=runtime)))
+        await other.start_server()
+        try:
+            ping = platform_function('agent-core/src/api/mcp_manage.py', '_ping_mcp_http',
+                                     {'asyncio': asyncio, 'aiohttp': aiohttp, 'json': json})
+            result = await ping(str(other.make_url('/mcp')))
+            self.assertEqual(result['topic_in'], [{'topic': '/asr', 'format': 'data/json'}])
+            runtime.start.assert_awaited_once()
+        finally:
+            await other.close()
+        runtime.stop.assert_awaited_once()
 
     async def test_oversized_body_is_bounded(self):
         response = await self.client.post('/mcp', data='x'*10000)

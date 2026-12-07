@@ -1,0 +1,13 @@
+{
+  "enabled": false,
+  "epoch": "REPLACE_WITH_32_LOWERCASE_HEX_FOR_VERIFIED_INPUT_STREAM",
+  "domain_id": 42,
+  "publisher_name": "r1_asr",
+  "publisher_namespace": "/",
+  "min_confidence": 0.6,
+  "confidence_scale": 1,
+  "core_url": "https://localhost:15678/api/event",
+  "core_token_file": "/path/to/private/core-access-token",
+  "core_ca_file": "/path/to/reviewed/core-ca.pem",
+  "native_receiver": "/path/to/reviewed/interview_asr_receiver"
+}

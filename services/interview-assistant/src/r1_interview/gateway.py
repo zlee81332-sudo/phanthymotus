@@ -16,14 +16,19 @@ class CandidateGateway:
         self.notifications = NotificationService(sessions)
         self.authority = TurnAuthority(sessions, scope)
         self.offline_queue = offline_queue
+        self.input_runtime = None
         self._slots = asyncio.Semaphore(16)
 
     def info(self):
-        return {'type': 'interview_assistant', 'device_id': self.scope.device_id,
+        result = {'type': 'interview_assistant', 'device_id': self.scope.device_id,
                 'topic_in': [], 'topic_out': [], 'trusted_ingress_connected': False,
                 'notification_transport_connected': False,
                 'notification_mode': 'offline_queue' if self.offline_queue else 'disabled',
-                'message': '独立工具原型；真实语音输入、管理入口与通知传输尚未接入。'}
+                'message': '独立工具原型；输入默认关闭，管理与通知发送尚未接入。'}
+        if self.input_runtime is not None:
+            result.update(self.input_runtime.info())
+            result['topic_in'] = [{'topic': self.scope.source_id, 'format': 'data/json'}]
+        return result
 
     async def call(self, arguments):
         # Trace/instance fields are platform metadata, not input provenance or authority.

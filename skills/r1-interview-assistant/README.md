@@ -25,3 +25,5 @@
 ## 原型回查
 
 此前的计时、飞书、受限模型网关及303项测试保留在 [原型备份分支](https://github.com/zlee81332-sudo/phanthymotus/tree/archive/r1-core-prototype-20261207)。其中6个纯业务模块已迁移到独立服务，当前不依赖备份分支的Core补丁。独立服务迁移后的测试重新运行，不能把历史原型测试计入当前标准Skill的验收结果。
+
+默认关闭的ROS输入适配器和本机链路验证现已提供，见 [输入适配说明](../../services/interview-assistant/ASR_INPUT.md)。草稿0.5.0说明了recognized_text与短时凭据的处理方式；真实R1样本、权限隔离与完整现场流程仍未验证。

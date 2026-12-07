@@ -57,7 +57,7 @@ class RPC:
             return self.error(None, -32600, 'Request id required')
         if method == 'initialize':
             result = {'protocolVersion': '2024-11-05', 'capabilities': {'tools': {}},
-                      'serverInfo': {'name': 'r1-interview-assistant', 'version': '0.1.0'}}
+                      'serverInfo': {'name': 'r1-interview-assistant', 'version': '0.2.0'}}
         elif method == 'tools/list':
             result = {'tools': [copy.deepcopy(TOOL)]}
         elif method == 'resources/list':
@@ -73,9 +73,10 @@ class RPC:
         return {'jsonrpc': '2.0', 'id': rid, 'result': result}
 
 
-def create_app(gateway):
+def create_app(gateway, *, input_runtime=None):
     app = web.Application(client_max_size=8192)
     rpc = RPC(gateway)
+    gateway.input_runtime = input_runtime
 
     async def endpoint(request):
         try:
@@ -95,9 +96,15 @@ def create_app(gateway):
         worker = LifecycleWorker(gateway.sessions)
         await worker.start()
         try:
+            if input_runtime is not None:
+                await input_runtime.start()
             yield
         finally:
-            await worker.stop()
+            try:
+                if input_runtime is not None:
+                    await input_runtime.stop()
+            finally:
+                await worker.stop()
 
     app.router.add_post('/mcp', endpoint)
     app.cleanup_ctx.append(lifecycle)
@@ -112,6 +119,7 @@ def main():
     parser.add_argument('--app-id', required=True)
     parser.add_argument('--source-id', required=True)
     parser.add_argument('--port', type=int, default=18682)
+    parser.add_argument('--input-config', type=Path)
     args = parser.parse_args()
     scope = Scope(args.device_id, args.tenant_id, args.app_id, args.source_id)
     args.state_dir.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -126,8 +134,10 @@ def main():
     if path.is_symlink() or path.stat().st_mode & 0o077:
         parser.error('database must be private (0600), not a symlink')
     gateway = CandidateGateway(SessionStore(path), scope)
-    # Loopback prototype only. No real ingress/transport or operator endpoint.
-    web.run_app(create_app(gateway), host='127.0.0.1', port=args.port, access_log=None)
+    from .input_runtime import from_file
+    runtime = from_file(args.input_config, gateway) if args.input_config is not None else None
+    # Input is opt-in; notification transport and operator HTTP remain absent.
+    web.run_app(create_app(gateway, input_runtime=runtime), host='127.0.0.1', port=args.port, access_log=None)
 
 
 if __name__ == '__main__':
