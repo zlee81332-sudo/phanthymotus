@@ -48,6 +48,8 @@ def make_app(test,*,port=18681):
     def style():return FileResponse(ROOT/'web/css/interview-management.css',media_type='text/css')
     @app.get('/notice.js')
     def script():return FileResponse(ROOT/'web/js/interview-self-notice.js',media_type='text/javascript')
+    @app.get('/notice-errors.mjs')
+    def errors():return FileResponse(ROOT/'web/js/interview-notice-errors.mjs',media_type='text/javascript')
     @app.get('/api/status')
     async def status():return await storage_call(test.status)
     @app.post('/api/check-token')

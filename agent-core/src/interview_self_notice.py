@@ -46,23 +46,17 @@ class LiveCredentialAdapter:
         self.config={'app_id':app_id};self._secret=secret;self._token='';self._token_expire=0
         self._token_lock=asyncio.Lock();self.is_running=True;self.last_error=None
     async def _tenant_token(self,*,allow_redirects=False):
-        import aiohttp
+        from interview_feishu_oauth import request_tenant_token,TokenFailure
         async with self._token_lock:
             if self._token and time.monotonic()<self._token_expire:return self._token
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),trust_env=True) as client:
-                async with client.post(self._domain+'/open-apis/auth/v3/tenant_access_token/internal',
-                           json={'app_id':self.config['app_id'],'app_secret':self._secret},allow_redirects=False) as response:
-                    body=await response.json(content_type=None)
-                    if (response.status!=200 or not isinstance(body,dict) or type(body.get('code')) is not int
-                            or body['code']!=0 or not isinstance(body.get('tenant_access_token'),str)
-                            or not body['tenant_access_token'] or type(body.get('expire')) is not int or body['expire']<=0):
-                        self.last_error={'phase':'token','http_status':response.status,
-                                         'code':body.get('code') if isinstance(body,dict) and type(body.get('code')) is int else None,
-                                         'has_token':bool(body.get('tenant_access_token')) if isinstance(body,dict) else False,
-                                         'expiry_type':type(body.get('expire')).__name__ if isinstance(body,dict) else 'missing'}
-                        raise RuntimeError('TEST_TOKEN_UNAVAILABLE')
-                    self._token=body['tenant_access_token'];self._token_expire=time.monotonic()+max(0,body['expire']-60)
-                    return self._token
+            try:grant=await request_tenant_token(self.config['app_id'],self._secret)
+            except TokenFailure as error:
+                self.last_error=error.diagnostic
+                raise
+            self._token=grant.access_token
+            self._token_expire=time.monotonic()+max(0,grant.expires_in-60)
+            self.last_error=None
+            return self._token
     async def send_interview_notice(self,open_id,text,notification_id,*,expected_app_id=None):
         text='【测试通知】\n这是面试助理求助通知测试，无需到场处理。\n'+text
         return await send_private_notice(self,open_id,text,notification_id,expected_app_id=expected_app_id)

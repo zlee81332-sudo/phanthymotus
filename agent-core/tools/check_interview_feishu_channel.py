@@ -51,7 +51,7 @@ def main():
                 async def inbound(_):raise AssertionError('unexpected inbound')
                 channel=FeishuAdapter('fixture-channel','feishu',{'app_id':'fixture-app','app_secret':'synthetic-not-real'},inbound)
                 channel._running=True
-                channel._token='synthetic-cached-token';channel._token_expire=time.time()+600
+                channel._interview_token='synthetic-cached-token';channel._interview_token_expire=time.time()+600
                 manager=ChannelManager();manager._adapters['fixture-channel']=channel
                 sessions=SessionStore(Path(directory)/'interview.db')
                 actor=Examiner('fixture-tenant','ou_fixtureexaminer','fixture-app')

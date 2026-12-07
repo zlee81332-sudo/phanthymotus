@@ -61,7 +61,8 @@ async def send_private_notice(adapter, open_id, text, notification_id, *, expect
         raise NoticeUnavailable()
     # This phase precedes the message POST. Even token failures cannot have sent it.
     try:
-        token = await adapter._tenant_token(allow_redirects=False)
+        provider = getattr(adapter, '_interview_tenant_token', None)
+        token = await provider() if provider is not None else await adapter._tenant_token(allow_redirects=False)
         if not isinstance(token, str) or not token:
             raise ValueError('missing token')
     except asyncio.CancelledError:
@@ -92,6 +93,8 @@ async def send_private_notice(adapter, open_id, text, notification_id, *, expect
             if 400 <= response.status < 500 and code in _RETRY | _PERMANENT:
                 if code in _AUTH:
                     adapter._token_expire = 0  # Next queued attempt obtains a fresh token.
+                    if hasattr(adapter, '_interview_token_expire'):
+                        adapter._interview_token_expire = 0
                 raise NoticeRejected(retryable=code in _RETRY,
                                      retry_after_s=_retry_after(response.headers))
             raise RuntimeError('FEISHU_UNCONFIRMED')

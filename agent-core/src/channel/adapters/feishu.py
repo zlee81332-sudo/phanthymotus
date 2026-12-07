@@ -118,6 +118,8 @@ class FeishuAdapter(ChannelAdapter):
         self._loop: asyncio.AbstractEventLoop | None = None   # main app loop
         self._token = ''
         self._token_expire = 0.0
+        self._interview_token = ''
+        self._interview_token_expire = 0.0
         self._token_lock = asyncio.Lock()
         self._probe_ok = False
         self._probe_err = ''
@@ -451,6 +453,17 @@ class FeishuAdapter(ChannelAdapter):
                 failures.append(self._attachment_failure(att, e))
         if failures:
             raise PartialSendError(sent, failures)
+
+    async def _interview_tenant_token(self):
+        """Send-only OAuth token, cached separately from general Channel tokens."""
+        from interview_feishu_oauth import request_tenant_token
+        async with self._token_lock:
+            if self._interview_token and time.time() < self._interview_token_expire:
+                return self._interview_token
+            grant = await request_tenant_token(self.config.get('app_id', ''), self.config.get('app_secret', ''))
+            self._interview_token = grant.access_token
+            self._interview_token_expire = time.time() + max(0, grant.expires_in - 60)
+            return self._interview_token
 
     async def send_interview_notice(self, open_id: str, text: str, notification_id: str,
                                     *, expected_app_id: str | None = None) -> str:

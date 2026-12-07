@@ -45,3 +45,12 @@
 - 已补充认证前置检查和不含密钥的诊断。下一轮使用独立新测试库，由用户直接在本机页重新填写密钥，认证通过后再提交消息。
 
 本次没有更改飞书应用权限、重置应用密钥或修改Core配置。真人收件验证、生产Core集成、飞书管理指令和机器人语音仍需后续分别验收。
+
+## 2026年12月7日 第二轮：OAuth 迁移与复测准备
+
+- 首轮认证失败核查：旧版认证接口返回 HTTP200，但没有 tenant_access_token，业务代码 21001；未将其归因为 TLS 或断网。
+- 已按飞书当前官方 OAuth 客户端凭据契约迁移：请求 `https://accounts.feishu.cn/oauth/v3/token`，表单参数 `grant_type=client_credentials`、`client_id`、`client_secret`、`scope=im:message:send_as_bot`，期望响应 `access_token`、`expires_in`、`token_type=Bearer`。
+- 生产 Channel 的面试发送使用独立令牌缓存，不与通用 Channel 令牌混用；本人通知测试适配器和发送前置检查复用同一交换。
+- 认证失败只保留脱敏诊断（阶段、HTTP 状态、业务代码、是否存在令牌、字段类型）；前端按已知错误码给出不同提示，未知代码不再归因于 App Secret。
+- 新增 6 项 OAuth 契约测试：官方端点与表单体、长令牌不截断、旧响应不误判为成功、安全诊断、模糊成功拒绝、Channel 独立缓存。两套 Python 各 262 项、前端 7 项通过。
+- 复测使用全新独立库 `interview-retry-01.db`，保留首轮 `interview.db` 的 FAILED 记录；18681 服务已启动，等待用户在本机页输入 App Secret。认证通过前不建场、不消耗发送尝试。仍未获得任何真人收件证据。

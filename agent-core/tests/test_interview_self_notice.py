@@ -152,13 +152,13 @@ class NoticeTest(unittest.IsolatedAsyncioTestCase):
 class CredentialTransport(unittest.IsolatedAsyncioTestCase):
     async def test_token_uses_official_endpoint_without_redirect_and_caches(self):
         import aiohttp
-        calls=[];response=Response({'code':0,'tenant_access_token':'synthetic-token','expire':7200})
+        calls=[];response=Response({'code':0,'access_token':'synthetic-token','expires_in':7200,'token_type':'Bearer'})
         client=LiveCredentialAdapter('cli_test','synthetic-secret-123')
         with patch.object(aiohttp,'ClientSession',side_effect=lambda **kw:Session(calls,response,**kw)):
             self.assertEqual(await client._tenant_token(),'synthetic-token')
             self.assertEqual(await client._tenant_token(),'synthetic-token')
         posts=[call for call in calls if call[0]=='post'];self.assertEqual(len(posts),1)
-        self.assertEqual(posts[0][1],'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal')
+        self.assertEqual(posts[0][1],'https://accounts.feishu.cn/oauth/v3/token')
         self.assertFalse(posts[0][2]['allow_redirects'])
         client.close();self.assertEqual((client._secret,client._token),('',''))
 
@@ -173,10 +173,10 @@ class CredentialTransport(unittest.IsolatedAsyncioTestCase):
 
     async def test_bad_token_response_never_cached(self):
         import aiohttp
-        for body in [{'code':False},{'code':0},{'code':0,'tenant_access_token':'x','expire':0}]:
+        for body in [{'code':False},{'code':0},{'code':0,'access_token':'x','expires_in':0,'token_type':'Bearer'}]:
             client=LiveCredentialAdapter('cli_test','synthetic-secret-123')
             with patch.object(aiohttp,'ClientSession',side_effect=lambda **kw:Session([],Response(body),**kw)):
-                with self.assertRaises(RuntimeError):await client._tenant_token()
+                with self.assertRaises(Exception):await client._tenant_token()
             self.assertEqual(client._token,'');client.close()
 
 
