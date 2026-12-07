@@ -45,7 +45,7 @@
 
 管理与考生运行时都启用时，必须指向同一个面试数据库，启动代码会校验。原有 Core 配置库和 Driver 未改动。会话新增 app_id，在创建时固定应用范围；旧的已绑定记录会从 examiner_app_id 补齐。旧的未绑定且没有应用信息的记录不能直接用管理 API 接管，需要管理员先核对并迁移或清理。迁移目前只验证临时数据库，未操作现场数据。
 
-管理 API 改变场次事实，但尚未自动安装或切换 DDS 来源路由。换场后仍需可信部署代码将新场次映射到助理输入入口；旧路由不会自动指向新场次。下一阶段需要补这条管理状态与输入路由之间的同步链路。
+管理 API 改变场次事实，考生运行时使用固定的 topic/device_id/tenant_id/app_id 自动读取该设备最新场次。空库启动、新建、换场及重启不依赖内存回调；模型等待或排队中的旧输入会失效。结束后可查询本场终态，新建后自动切到新场。旧的显式 session_id 配置仅保持原行为。详见 RUNTIME_INTEGRATION.md。
 
 ## 验证与演示
 
@@ -58,8 +58,30 @@ python3 -m venv .venv-interview-tests
 .venv-interview-tests/bin/python agent-core/tools/demo_interview_management.py
 ```
 
-本机实际测试环境为 `/home/lz/r1_interview/.venvs/interview-tests`。共169项测试通过，其中新增23项管理逻辑测试和18项实际 FastAPI 请求测试。后者运行了挂载 API 和现有 auth_middleware，验证共享令牌隔离、匿名拒绝、请求身份注入、跨场次访问、去重、正文约束和路径边界；没有启动完整 Core、ROS 或真实机器人。
+本机实际测试环境为 `/home/lz/r1_interview/.venvs/interview-tests`。共179项测试通过，其中新增23项管理逻辑测试和18项实际 FastAPI 请求测试。后者运行了挂载 API 和现有 auth_middleware，验证共享令牌隔离、匿名拒绝、请求身份注入、跨场次访问、去重、正文约束和路径边界；没有启动完整 Core、ROS 或真实机器人。
 
-另建 Python3.10 隔离环境 `/home/lz/r1_interview/.venvs/interview-tests-py310`，使用项目声明的最低 FastAPI 0.135.3、Pydantic 2.14.4、Starlette 1.7.0、httpx 0.28.1，169项也全部通过，包括18项 HTTP。Python3.14环境使用 FastAPI 0.165.1、Starlette 1.10.0、httpx 0.29.0。测试依赖文件按 Python 版本选择已验证组合；语法检查也通过。完整 Core 启动及真机验证仍未进行。
+另建 Python3.10 隔离环境 `/home/lz/r1_interview/.venvs/interview-tests-py310`，使用项目声明的最低 FastAPI 0.135.3、Pydantic 2.14.4、Starlette 1.7.0、httpx 0.28.1，179项也全部通过，包括18项 HTTP。Python3.14环境使用 FastAPI 0.165.1、Starlette 1.10.0、httpx 0.29.0。测试依赖文件按 Python 版本选择已验证组合；语法检查也通过。完整 Core 启动及真机验证仍未进行。
 
 演示使用进程内真实 HTTP 请求、合成操作人员、临时随机令牌、假时钟和临时数据库，展示创建、绑定、设时、开始、重试和提前结束。令牌不会输出，也不向任何真人发送消息。
+
+
+## 管理网页与本地预览
+
+Core 静态入口为 `/interview-management.html`。管理员登录后创建场次、从受信名单确认考官；考官登录后可见自己绑定的场次，设置分钟数、开始和提前结束。管理员可作废场次。页面按服务器状态显示按钮，权限最终仍由 API 校验。每 10 秒刷新一次服务器状态；剩余时间为最近一次服务器快照，页面显示更新时间。
+
+使用独立操作令牌，不使用 Dashboard 令牌。令牌只留在内存，不进入 URL、cookie、localStorage 或 sessionStorage；刷新和退出后清理。网络结果不确定时保留原参数与 Idempotency-Key，锁定其他操作并允许重试同一操作；明确拒绝后可修正操作。开始的响应丢失时重试不会重置截止时间。页面仅使用同源 API，不加载第三方资源。
+
+可以使用临时数据库独立预览，不需要启动完整 Core、ROS 或模型：
+
+```sh
+# 在上述独立测试环境另外安装本地预览依赖（本机验证 uvicorn 0.55.0 / Python 3.14）。
+.venv-interview-tests/bin/python -m pip install uvicorn==0.55.0
+.venv-interview-tests/bin/python agent-core/tools/demo_interview_management_web.py
+# 浏览器打开 http://127.0.0.1:18679/interview-management.html
+```
+
+演示固定监听本机回环地址，使用脚本 DEMO_TOKENS 中明确标记的公开合成凭据；不读取 landing、生产配置或真实场次，退出时删除临时数据库。这些凭据不能用于部署。该预览未接入 DDS、模型和通知发送。
+
+浏览器检查需要 Playwright 与 Chromium：先启动上面的临时服务，再运行 `node agent-core/tools/check_interview_management_web.cjs`。如果 Playwright 安装在共享运行时，可设置 NODE_PATH。检查覆盖建场→绑定→设时→开始→响应丢失与同键重试→提前结束→新场→作废，以及 390px 手机无横向溢出、登录刷新/退出清理和脚本错误。另有 3 项客户端单元测试：`node --test agent-core/web/js/interview-management-client.test.mjs`。这些验证不替代真实 Core 和机器人联调。
+
+本次浏览器合成数据截图：[桌面](screenshots/management-desktop.png)、[手机](screenshots/management-mobile.png)。

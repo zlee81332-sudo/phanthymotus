@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>R1 面试管理</title><link rel="stylesheet" href="/css/interview-management.css">
+</head>
+<body><main>
+<header><span class="eyebrow">R1 · 面试助理</span><h1>面试管理</h1><p>管理员创建场次并确认考官，考官设置时长、开始和结束面试。</p></header>
+<section id="login"><h2>操作人员登录</h2><form id="login-form"><label>独立操作令牌<input id="token" type="password" autocomplete="off" required maxlength="256" minlength="32"></label><button>登录</button></form><p class="muted">令牌仅保留在当前页面内存中。刷新页面后需要重新登录。</p></section>
+<section id="workspace" hidden>
+<div class="toolbar"><strong id="identity"></strong><button id="refresh" class="secondary">刷新</button><button id="logout" class="secondary">退出</button></div>
+<div id="admin-create" hidden><h2>创建场次</h2><form id="create-form"><label>助理机器人<select id="device"></select></label><button>创建新场次</button></form></div>
+<h2>场次</h2><label>选择场次<select id="sessions"></select></label>
+<article id="scene" hidden><div class="status"><span id="state"></span><strong id="remaining"></strong></div><dl><dt>助理机器人</dt><dd id="scene-device"></dd><dt>场次编号</dt><dd id="scene-id"></dd><dt>面试时长</dt><dd id="duration"></dd><dt>考官确认</dt><dd id="bound"></dd></dl>
+<form id="bind-form" hidden><label>名单中的考官<select id="examiner"></select></label><button>确认绑定</button></form>
+<form id="configure-form" hidden><label>时长（分钟）<input id="minutes" type="number" min="1" max="1440" step="1" value="60" required></label><button>保存时长</button></form>
+<div class="actions"><button id="start" hidden>开始面试</button><button id="end" class="danger" hidden>提前结束</button><button id="void" class="danger" hidden>作废场次</button></div></article>
+<p id="empty" class="muted">暂无可见场次。</p><p id="updated" class="muted"></p>
+</section>
+<p id="message" role="status" aria-live="polite"></p><button id="retry" hidden>重试同一操作</button>
+<footer>本页管理助理机器人上的场次。机器人 A 供考生实操，机器人 B 提供面试协助；验收和评分由考官负责。</footer>
+</main><script type="module" src="/js/interview-management.js"></script></body></html>

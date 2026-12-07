@@ -30,6 +30,15 @@ class SourceRoute:
 
 
 @dataclass(frozen=True)
+class DeviceRoute:
+    """Stable, deployment-owned source; session is resolved from durable state."""
+    topic: str
+    device_id: str
+    tenant_id: str
+    app_id: str
+
+
+@dataclass(frozen=True)
 class _Input:
     route: SourceRoute
     event_id: str
@@ -101,6 +110,7 @@ class CandidateRuntime:
         self.is_active = is_active
         self._queue = asyncio.Queue(maxsize=queue_size)
         self._routes = {}
+        self._devices = {}
         with sessions._transaction() as db:
             db.execute('CREATE TABLE IF NOT EXISTS interview_reserved_topics (topic TEXT PRIMARY KEY)')
             self._reserved = {row['topic'] for row in db.execute('SELECT topic FROM interview_reserved_topics')}
@@ -121,6 +131,7 @@ class CandidateRuntime:
             if row['device_id'] != route.device_id or row['tenant_id'] != route.tenant_id:
                 raise SessionError('FORBIDDEN')
             db.execute('INSERT OR IGNORE INTO interview_reserved_topics VALUES (?)', (route.topic,))
+        self._devices.pop(route.topic, None)
         previous = self._routes.get(route.topic)
         if previous is not None:
             self._forget(previous)
@@ -128,11 +139,45 @@ class CandidateRuntime:
         self._routes[route.topic] = SourceRoute(route.topic, route.session_id, route.device_id, route.tenant_id)
         self._reserved.add(route.topic)
 
+    def install_device_route(self, route):
+        if (not isinstance(route, DeviceRoute)
+                or not isinstance(route.topic, str) or not route.topic.startswith('/') or len(route.topic) > 256
+                or any(not isinstance(value, str) or not value or len(value) > 256
+                       for value in (route.device_id, route.tenant_id, route.app_id))):
+            raise ValueError('invalid interview device route')
+        self.remove_route(route.topic)
+        with self.sessions._transaction() as db:
+            db.execute('INSERT OR IGNORE INTO interview_reserved_topics VALUES (?)', (route.topic,))
+        self._reserved.add(route.topic)
+        self._devices[route.topic] = route
+
+    def _resolve(self, topic):
+        slot = self._devices.get(topic)
+        if slot is None:
+            return self._routes.get(topic)
+        # Resolve the latest scene for the physical device BEFORE checking realm.
+        # A device moved to another tenant/app must never expose its older scene.
+        with self.sessions._transaction() as db:
+            row = db.execute('SELECT * FROM interview_sessions WHERE device_id=? ORDER BY rowid DESC LIMIT 1',
+                             (slot.device_id,)).fetchone()
+        previous = self._routes.get(topic)
+        session_id = (row['session_id'] if row is not None
+                      and row['tenant_id'] == slot.tenant_id and row['app_id'] == slot.app_id else None)
+        if previous is not None and previous.session_id == session_id:
+            return previous
+        if previous is not None:
+            self._forget(previous)
+            self._routes.pop(topic, None)
+        if session_id is not None:
+            self._routes[topic] = SourceRoute(topic, session_id, slot.device_id, slot.tenant_id)
+        return self._routes.get(topic)
+
     @property
     def topics(self):
         return tuple(sorted(self._reserved))
 
     def remove_route(self, topic):
+        self._devices.pop(topic, None)
         previous = self._routes.pop(topic, None)
         if previous is not None:
             self._forget(previous)
@@ -180,7 +225,7 @@ class CandidateRuntime:
         """Called by the actual DDS callback. True means consumed, even if rejected."""
         if topic not in self._reserved:
             return False
-        route = self._routes.get(topic)
+        route = self._resolve(topic)
         event_id = uuid.uuid4().hex
         if not self.is_active():
             return True  # Same project-running gate as the ordinary collector.
@@ -204,7 +249,7 @@ class CandidateRuntime:
     def _guard(self, incoming):
         if not self.is_active():
             raise SessionError('PROJECT_STOPPED')
-        if self._closed or self._routes.get(incoming.route.topic) is not incoming.route:
+        if self._closed or self._resolve(incoming.route.topic) is not incoming.route:
             raise SessionError('ROUTE_CHANGED')
         age = self.clock() - incoming.received_at
         if not 0 <= age <= self.max_input_age_s:
@@ -221,6 +266,7 @@ class CandidateRuntime:
                 tools = CandidateTools(self.sessions, self.notifications, turn,
                                        execution_guard=lambda: self._guard(incoming))
                 answer = await self.assistant.handle(incoming.text, tools)
+                self._guard(incoming)
                 result = answer['result']
             except SessionError as error:
                 result = error_result(str(error))
@@ -285,11 +331,19 @@ def from_config(settings, skills, *, llm_call, sink, is_active=lambda: True):
                                min_confidence=settings.get('min_confidence', 0.6), is_active=is_active)
     seen = set()
     for item in routes:
-        if not isinstance(item, dict) or set(item) != {'topic', 'session_id', 'device_id', 'tenant_id'}:
+        if not isinstance(item, dict):
             raise ValueError('invalid interview route configuration')
-        route = SourceRoute(**item)
+        if set(item) == {'topic', 'device_id', 'tenant_id', 'app_id'}:
+            route = DeviceRoute(**item)
+        elif set(item) == {'topic', 'session_id', 'device_id', 'tenant_id'}:
+            route = SourceRoute(**item)  # Existing explicit-session deployments remain supported.
+        else:
+            raise ValueError('invalid interview route configuration')
         if route.topic in seen:
             raise ValueError('duplicate interview topic')
-        runtime.install_route(route)
+        if isinstance(route, DeviceRoute):
+            runtime.install_device_route(route)
+        else:
+            runtime.install_route(route)
         seen.add(route.topic)
     return runtime

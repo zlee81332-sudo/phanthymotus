@@ -8,8 +8,8 @@
   "routes": [
     {
       "topic": "/replace_with_actual_local_asr_topic",
-      "session_id": "replace-with-trusted-created-session-id",
-      "device_id": "replace-with-device-id",
+      "app_id": "replace-with-app-id",
+      "device_id": "assistant-r1-b",
       "tenant_id": "replace-with-tenant-id"
     }
   ],
